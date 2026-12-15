@@ -4,10 +4,10 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] Client presenting an invalid token gets a Reject control message and its connection is closed.
-- [ ] A revoked token (deleted from the store) behaves identically to an invalid one.
-- [ ] A client presenting a valid token is accepted; its host/user/last-seen are persisted.
-- [ ] Tokens are stored only as hashes; no plaintext token ever reaches the database.
-- [ ] Covered by tests through the wire seam: boot the server, connect a test client, assert accept/reject outcomes.
+- [x] Client presenting an invalid token gets a Reject control message and its connection is closed.
+- [x] A revoked token (deleted from the store) behaves identically to an invalid one.
+- [x] A client presenting a valid token is accepted; its host/user/last-seen are persisted.
+- [x] Tokens are stored only as hashes; no plaintext token ever reaches the database.
+- [x] Covered by tests through the wire seam: boot the server, connect a test client, assert accept/reject outcomes.

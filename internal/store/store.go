@@ -3,7 +3,9 @@
 package store
 
 import (
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"time"
 
 	_ "modernc.org/sqlite" // pure-Go SQLite driver
@@ -87,6 +89,108 @@ type AuditEntry struct {
 	Event    string
 	ClientID int64
 	Detail   string
+}
+
+// EnrollToken records a fresh enrollment token's hash and returns its id.
+func (s *Store) EnrollToken(hash []byte) (int64, error) {
+	res, err := s.db.Exec(`INSERT INTO clients (token_hash) VALUES (?)`, hash)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+// RevokeToken deletes a token by id; later Hellos with it are refused.
+func (s *Store) RevokeToken(id int64) error {
+	_, err := s.db.Exec(`DELETE FROM clients WHERE id = ? AND host = ''`, id)
+	return err
+}
+
+// LookupToken finds a client record by token hash. ok is false when no
+// matching (non-revoked) token exists. LastSeen is zero until the client's
+// first successful Hello.
+func (s *Store) LookupToken(hash []byte) (client Client, ok bool, err error) {
+	row := s.db.QueryRow(`SELECT id, host, last_seen FROM clients WHERE token_hash = ?`, hash)
+	var lastSeen sql.NullTime
+	err = row.Scan(&client.ID, &client.Host, &lastSeen)
+	if err == sql.ErrNoRows {
+		return Client{}, false, nil
+	}
+	if err != nil {
+		return Client{}, false, err
+	}
+	client.LastSeen = lastSeen.Time
+	return client, true, nil
+}
+
+// TouchClient updates a client's host/user presence after a successful Hello.
+func (s *Store) TouchClient(id int64, host, user string) error {
+	_, err := s.db.Exec(
+		`UPDATE clients SET host = ?, last_seen = ? WHERE id = ?`,
+		host+"@"+user, time.Now().UTC(), id)
+	return err
+}
+
+// Client is one enrolled (or connected) host.
+type Client struct {
+	ID       int64
+	Host     string
+	LastSeen time.Time
+}
+
+// RawClientRow is an observed client row used by tests to verify what is
+// actually stored (hashed tokens, never plaintext).
+type RawClientRow struct {
+	ID             int64
+	TokenHex       string
+	TokenPlaintext string
+	Host           string
+}
+
+// AllClientsRaw returns raw client rows including the stored token hash as
+// hex, for storage-integrity checks.
+func (s *Store) AllClientsRaw() ([]RawClientRow, error) {
+	rows, err := s.db.Query(`SELECT id, token_hash, host FROM clients`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []RawClientRow
+	for rows.Next() {
+		var r RawClientRow
+		var hash []byte
+		if err := rows.Scan(&r.ID, &hash, &r.Host); err != nil {
+			return nil, err
+		}
+		r.TokenHex = hex.EncodeToString(hash)
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// HashHex is the hex SHA-256 of a token, the expected stored form.
+func HashHex(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+// OnlineClients lists connected clients — those with a non-empty host marker.
+func (s *Store) OnlineClients() ([]Client, error) {
+	rows, err := s.db.Query(
+		`SELECT id, host, last_seen FROM clients WHERE host <> '' ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Client
+	for rows.Next() {
+		var c Client
+		if err := rows.Scan(&c.ID, &c.Host, &c.LastSeen); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
 }
 
 func nullable(id int64) any {

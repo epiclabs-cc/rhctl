@@ -53,9 +53,10 @@ func (s *uiState) Connect() error {
 	if err != nil {
 		return err
 	}
-	// Hello, then await agent requests / end signals. v1 keeps this loop
-	// minimal: it terminates when the user severs or the server drops us.
-	msg := protocol.Msg{Type: protocol.TypeHello, Host: hostname(), User: username()}
+	// Hello (carrying the enrollment token), then await agent requests /
+	// end signals. v1 keeps this loop minimal: it terminates when the user
+	// severs or the server drops us.
+	msg := protocol.Msg{Type: protocol.TypeHello, Token: s.token, Host: hostname(), User: username()}
 	line, err := msg.Encode()
 	if err != nil {
 		return err

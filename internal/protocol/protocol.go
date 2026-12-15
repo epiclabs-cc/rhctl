@@ -23,6 +23,7 @@ type Msg struct {
 	Type    MsgType `json:"type"`
 	Host    string  `json:"host,omitempty"`     // TypeHello: hostname of the client machine
 	User    string  `json:"user,omitempty"`     // TypeHello: username of the local user
+	Token   string  `json:"token,omitempty"`    // TypeHello: enrollment token
 	AgentID string  `json:"agent_id,omitempty"` // TypeAgentReq: who is asking
 	Session string  `json:"session,omitempty"`  // session id for Accept/Deny/streams
 	Reason  string  `json:"reason,omitempty"`   // Reject/Deny explanation

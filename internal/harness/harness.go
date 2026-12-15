@@ -1,0 +1,165 @@
+// Package harness is the wire-seam test fixture for rhctl: it boots the real
+// server (and helpers for the client side) on ephemeral loopback ports so
+// tests assert only on externally observable outcomes — HTTP responses, DB
+// rows, and wire messages.
+package harness
+
+import (
+	"bufio"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"io"
+	"math/big"
+	"net"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"rhctl/internal/enroll"
+	"rhctl/internal/protocol"
+	"rhctl/internal/server"
+	"rhctl/internal/store"
+	"rhctl/internal/transport"
+
+	"github.com/hashicorp/yamux"
+)
+
+// Server is one booted rhctl server under test.
+type Server struct {
+	T       *testing.T
+	DB      *store.Store
+	Addr    string                            // loopback host:port for client connections
+	EnrollF func(t *testing.T) (token string) // issues + persists a token
+	done    chan struct{}
+}
+
+// StartServer boots a server with its own temp SQLite database and an
+// ephemeral TLS listener. Cleanup closes everything on test end.
+func StartServer(t *testing.T) *Server {
+	t.Helper()
+	dbPath := filepath.Join(t.TempDir(), "rhctl-test.db")
+	st, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	cert := testCert(t)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	sessions, err := transport.ServeServer(ln, cert)
+	if err != nil {
+		t.Fatalf("serve: %v", err)
+	}
+	s := &Server{
+		T:    t,
+		DB:   st,
+		Addr: ln.Addr().String(),
+		done: make(chan struct{}),
+	}
+	go func() {
+		for sess := range sessions {
+			go server.Handler(st, sess)
+		}
+	}()
+	t.Cleanup(func() {
+		ln.Close()
+		st.Close()
+	})
+	return s
+}
+
+// Enroll issues a fresh token, persists its hash, and returns the plaintext
+// exactly once.
+func (s *Server) Enroll() string {
+	s.T.Helper()
+	token, hash, err := enroll.NewToken()
+	if err != nil {
+		s.T.Fatalf("new token: %v", err)
+	}
+	if _, err := s.DB.EnrollToken(hash); err != nil {
+		s.T.Fatalf("enroll token: %v", err)
+	}
+	return token
+}
+
+// testCert is a throwaway self-signed cert; tests dial with verification off
+// (the same bootstrap mode the client binary exposes).
+func testCert(t *testing.T) tls.Certificate {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("key: %v", err)
+	}
+	tmpl := x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "rhctl-server"},
+		NotBefore:    time.Now(),
+		NotAfter:     time.Now().Add(time.Hour),
+		DNSNames:     []string{"rhctl-server"},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, &tmpl, &tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatalf("cert: %v", err)
+	}
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
+}
+
+// ClientConn is a test client connected to a Server over the wire.
+type ClientConn struct {
+	T    *testing.T
+	Sess *yamux.Session
+	Ctrl net.Conn
+	R    *bufio.Reader
+}
+
+// DialClient connects a test client to the server's client port.
+func DialClient(t *testing.T, srv *Server) *ClientConn {
+	t.Helper()
+	sess, err := transport.DialClient(srv.Addr, "rhctl-server", true)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	ctrl, err := transport.ControlStream(sess, true)
+	if err != nil {
+		t.Fatalf("control stream: %v", err)
+	}
+	t.Cleanup(func() { sess.Close() })
+	return &ClientConn{T: t, Sess: sess, Ctrl: ctrl, R: bufio.NewReader(ctrl)}
+}
+
+// Hello sends a Hello with the given token and host/user identity.
+func (c *ClientConn) Hello(token, host, user string) {
+	c.T.Helper()
+	msg := protocol.Msg{Type: protocol.TypeHello, Token: token, Host: host, User: user}
+	line, err := msg.Encode()
+	if err != nil {
+		c.T.Fatalf("encode: %v", err)
+	}
+	if _, err := c.Ctrl.Write(append(line, '\n')); err != nil {
+		c.T.Fatalf("write hello: %v", err)
+	}
+}
+
+// ReadMsg reads one control message from the server.
+func (c *ClientConn) ReadMsg() protocol.Msg {
+	c.T.Helper()
+	line, err := c.R.ReadString('\n')
+	if err != nil {
+		if err == io.EOF {
+			c.T.Log("control stream closed by server")
+			c.T.Fail()
+			return protocol.Msg{}
+		}
+		c.T.Fatalf("read: %v", err)
+	}
+	msg, err := protocol.Decode([]byte(line))
+	if err != nil {
+		c.T.Fatalf("decode %q: %v", line, err)
+	}
+	return msg
+}

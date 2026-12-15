@@ -4,9 +4,9 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] Fixture boots server + client in-process (or as built binaries) on ephemeral ports with cleanup on test end.
-- [ ] Fixture can click Connect/Disconnect via HTTP and observe resulting UI state.
-- [ ] A happy-path test (client connects, server registers) passes using only this fixture.
-- [ ] No test inspects internal call graphs; assertions are on HTTP responses, DB rows, and wire outcomes.
+- [x] Fixture boots server + client in-process (or as built binaries) on ephemeral ports with cleanup on test end.
+- [x] Fixture can click Connect/Disconnect via HTTP and observe resulting UI state.
+- [x] A happy-path test (client connects, server registers) passes using only this fixture.
+- [x] No test inspects internal call graphs; assertions are on HTTP responses, DB rows, and wire outcomes.
