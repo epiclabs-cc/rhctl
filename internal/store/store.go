@@ -47,7 +47,8 @@ CREATE TABLE IF NOT EXISTS agents (
 CREATE TABLE IF NOT EXISTS audit (
 	id        INTEGER PRIMARY KEY,
 	ts        TIMESTAMP NOT NULL,
-	event     TEXT NOT NULL,          -- connect | disconnect | agent_open | session_end
+	event     TEXT NOT NULL,          -- connect | disconnect | agent_open | session_end | reject |
+-- agent_reject | agent_connect | agent_disconnect
 	client_id INTEGER,
 	detail    TEXT NOT NULL DEFAULT ''
 );`)
@@ -184,6 +185,35 @@ func HashHex(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// RawAgentRow is an observed agent row used by tests to verify what is
+// actually stored (hashed secrets, never plaintext).
+type RawAgentRow struct {
+	ID         int64
+	Name       string
+	SecretHash string
+}
+
+// AllAgentsRaw returns raw agent rows including the stored secret hash as
+// hex, for storage-integrity checks.
+func (s *Store) AllAgentsRaw() ([]RawAgentRow, error) {
+	rows, err := s.db.Query(`SELECT id, name, secret_hash FROM agents`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []RawAgentRow
+	for rows.Next() {
+		var r RawAgentRow
+		var hash []byte
+		if err := rows.Scan(&r.ID, &r.Name, &hash); err != nil {
+			return nil, err
+		}
+		r.SecretHash = hex.EncodeToString(hash)
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 // OnlineClients lists currently-connected clients: enrolled tokens whose
 // identity marker is present (set on Hello, cleared on disconnect).
 func (s *Store) OnlineClients() ([]Client, error) {
@@ -202,6 +232,34 @@ func (s *Store) OnlineClients() ([]Client, error) {
 		out = append(out, c)
 	}
 	return out, rows.Err()
+}
+
+// CreateAgent adds an agent account. The secret must arrive already
+// hashed; plaintext secrets never enter this layer.
+func (s *Store) CreateAgent(name string, secretHash []byte) error {
+	_, err := s.db.Exec(
+		`INSERT INTO agents (name, secret_hash) VALUES (?, ?)`, name, secretHash)
+	return err
+}
+
+// LookupAgent fetches an agent account by name. ok is false when unknown.
+func (s *Store) LookupAgent(name string) (agent Agent, ok bool, err error) {
+	row := s.db.QueryRow(`SELECT id, name, secret_hash FROM agents WHERE name = ?`, name)
+	err = row.Scan(&agent.ID, &agent.Name, &agent.SecretHash)
+	if err == sql.ErrNoRows {
+		return Agent{}, false, nil
+	}
+	if err != nil {
+		return Agent{}, false, err
+	}
+	return agent, true, nil
+}
+
+// Agent is one support-agent account.
+type Agent struct {
+	ID         int64
+	Name       string
+	SecretHash []byte
 }
 
 func nullable(id int64) any {

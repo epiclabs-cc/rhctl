@@ -9,13 +9,14 @@ import "encoding/json"
 type MsgType int
 
 const (
-	TypeHello    MsgType = iota // client announces itself (token, host info)
-	TypeWelcome                 // server accepts the enrollment
-	TypeReject                  // server refuses (bad token, revoked, disabled)
-	TypeAgentReq                // agent wants a shell on this client
-	TypeAccept                  // client approves the requested session
-	TypeDeny                    // client refuses the requested session
-	TypeEnd                     // client disabled the connection; sever everything
+	TypeHello     MsgType = iota // client announces itself (token, host info)
+	TypeWelcome                  // server accepts the enrollment / agent auth
+	TypeReject                   // server refuses (bad token, revoked, disabled, bad agent creds)
+	TypeAgentAuth                // agent announces itself (name, secret) to become authenticated
+	TypeAgentReq                 // agent wants a shell on this client
+	TypeAccept                   // client approves the requested session
+	TypeDeny                     // client refuses the requested session
+	TypeEnd                      // client disabled the connection; sever everything
 )
 
 // Msg is one control-plane message.
@@ -24,7 +25,8 @@ type Msg struct {
 	Host    string  `json:"host,omitempty"`     // TypeHello: hostname of the client machine
 	User    string  `json:"user,omitempty"`     // TypeHello: username of the local user
 	Token   string  `json:"token,omitempty"`    // TypeHello: enrollment token
-	AgentID string  `json:"agent_id,omitempty"` // TypeAgentReq: who is asking
+	AgentID string  `json:"agent_id,omitempty"` // TypeAgentAuth: agent name / TypeAgentReq: who is asking
+	Secret  string  `json:"secret,omitempty"`   // TypeAgentAuth: agent secret
 	Session string  `json:"session,omitempty"`  // session id for Accept/Deny/streams
 	Reason  string  `json:"reason,omitempty"`   // Reject/Deny explanation
 }

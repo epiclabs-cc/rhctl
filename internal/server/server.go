@@ -22,12 +22,13 @@ import (
 	"rhctl/internal/transport"
 
 	"github.com/hashicorp/yamux"
+	"golang.org/x/crypto/bcrypt"
 )
 
-// Handler processes one client connection: read the Hello, verify the
-// enrollment token, register the client, then run the control loop. Agent
-// approval always comes from the client — the server never grants access on
-// its own.
+// Handler processes one incoming connection. Its first control message
+// decides the peer kind: a Hello (client with enrollment token) or an
+// AgentAuth (support agent with credentials). Agent approval of sessions
+// always comes from the client — the server never grants access on its own.
 func Handler(st *store.Store, sess *yamux.Session) {
 	ctrl, err := transport.ControlStream(sess, false)
 	if err != nil {
@@ -35,17 +36,30 @@ func Handler(st *store.Store, sess *yamux.Session) {
 		return
 	}
 	r := bufio.NewReader(ctrl)
-	msg, err := readMsg(r)
-	if err != nil || msg.Type != protocol.TypeHello {
+	first, err := readMsg(r)
+	if err != nil {
 		sess.Close()
 		return
 	}
+	switch first.Type {
+	case protocol.TypeHello:
+		handleClient(st, sess, ctrl, r, first)
+	case protocol.TypeAgentAuth:
+		handleAgent(st, sess, ctrl, r, first)
+	default:
+		sess.Close()
+	}
+}
+
+// handleClient verifies the enrollment token, registers the client, then
+// runs the client control loop.
+func handleClient(st *store.Store, sess *yamux.Session, ctrl net.Conn, r *bufio.Reader, msg protocol.Msg) {
 	hash := enroll.Hash(msg.Token)
 	client, ok, err := st.LookupToken(hash)
 	if err != nil || !ok {
 		log.Printf("rejected hello: bad token host=%s user=%s", msg.Host, msg.User)
 		reply(ctrl, protocol.Msg{Type: protocol.TypeReject, Reason: "invalid or revoked token"})
-		st.Audit("reject", 0, msg.Host+"@"+msg.User)
+		st.Audit("reject", 0, msg.Host+"/"+msg.User)
 		sess.Close()
 		return
 	}
@@ -71,6 +85,45 @@ func Handler(st *store.Store, sess *yamux.Session) {
 	sess.Close()
 }
 
+// handleAgent verifies agent credentials and holds the authenticated
+// session open for later requests (brokering lands in later tickets).
+func handleAgent(st *store.Store, sess *yamux.Session, ctrl net.Conn, r *bufio.Reader, msg protocol.Msg) {
+	agent, ok, err := st.LookupAgent(msg.AgentID)
+	if err != nil {
+		log.Printf("agent auth error: %v", err)
+		reply(ctrl, protocol.Msg{Type: protocol.TypeReject, Reason: "authentication unavailable"})
+		sess.Close()
+		return
+	}
+	if !ok {
+		// Burn a bcrypt comparison against a dummy hash so unknown agents
+		// and wrong-password agents take comparable time.
+		bcrypt.CompareHashAndPassword(dummyHash, []byte(msg.Secret))
+	}
+	if !ok || bcrypt.CompareHashAndPassword(agent.SecretHash, []byte(msg.Secret)) != nil {
+		log.Printf("rejected agent auth: name=%s", msg.AgentID)
+		reply(ctrl, protocol.Msg{Type: protocol.TypeReject, Reason: "invalid agent credentials"})
+		st.Audit("agent_reject", 0, msg.AgentID)
+		sess.Close()
+		return
+	}
+	log.Printf("agent authenticated: id=%d name=%s", agent.ID, agent.Name)
+	if err := st.Audit("agent_connect", agent.ID, agent.Name); err != nil {
+		log.Printf("audit: %v", err)
+	}
+	reply(ctrl, protocol.Msg{Type: protocol.TypeWelcome})
+
+	// Authenticated agent control loop; requests arrive in ticket 04+.
+	buf := make([]byte, 4096)
+	for {
+		if _, err := ctrl.Read(buf); err != nil {
+			break
+		}
+	}
+	st.Audit("agent_disconnect", agent.ID, agent.Name)
+	sess.Close()
+}
+
 func readMsg(r *bufio.Reader) (protocol.Msg, error) {
 	line, err := r.ReadString('\n')
 	if err != nil {
@@ -78,6 +131,13 @@ func readMsg(r *bufio.Reader) (protocol.Msg, error) {
 	}
 	return protocol.Decode([]byte(line))
 }
+
+// dummyHash is a valid bcrypt hash of "invalid"; used to equalize timing
+// for unknown agents.
+var dummyHash = func() []byte {
+	h, _ := bcrypt.GenerateFromPassword([]byte("invalid"), bcrypt.DefaultCost)
+	return h
+}()
 
 func reply(ctrl net.Conn, msg protocol.Msg) {
 	line, err := msg.Encode()

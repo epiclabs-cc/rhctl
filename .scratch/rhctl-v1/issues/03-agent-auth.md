@@ -4,9 +4,21 @@
 
 **Blocked by:** 01 (server-side enrollment enforcement).
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] Agent account creation writes name + secret hash (never plaintext) to the store.
-- [ ] An agent presenting valid credentials authenticates successfully over TLS.
-- [ ] Invalid credentials are rejected with a clear failure, and repeated failures don't crash the server.
-- [ ] Verified through the wire-seam harness: a test agent connects, authenticates, and the server confirms the authenticated session.
+- [x] Agent account creation writes name + secret hash (never plaintext) to the store.
+- [x] An agent presenting valid credentials authenticates successfully over TLS.
+- [x] Invalid credentials are rejected with a clear failure, and repeated failures don't crash the server.
+- [x] Verified through the wire-seam harness: a test agent connects, authenticates, and the server confirms the authenticated session.
+
+## Notes
+
+- Full admin CLI is ticket 08; this ticket ships the store + wire mechanism
+  (creation path is exercised by the harness; operator-facing creation lands
+  with 08).
+- Audit events `agent_reject`, `agent_connect`, `agent_disconnect` added
+  (benign creep per review; spec story 17 wants them) and the schema comment
+  vocabulary was reconciled.
+- Review fixes: unknown-agent bcrypt timing equalized via dummy-hash burn;
+  store-error path now replies Reject instead of hanging the agent;
+  hash-storage test strengthened to verify the stored hash with bcrypt.

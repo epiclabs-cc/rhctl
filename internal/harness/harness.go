@@ -26,6 +26,7 @@ import (
 	"rhctl/internal/transport"
 
 	"github.com/hashicorp/yamux"
+	"golang.org/x/crypto/bcrypt"
 )
 
 // Server is one booted rhctl server under test.
@@ -87,6 +88,15 @@ func (s *Server) Enroll() string {
 	return token
 }
 
+// AddAgent creates an agent account with a bcrypt-hashed secret.
+func (s *Server) AddAgent(name, secret string) error {
+	h, err := bcrypt.GenerateFromPassword([]byte(secret), bcrypt.DefaultCost)
+	if err != nil {
+		return err
+	}
+	return s.DB.CreateAgent(name, h)
+}
+
 // testCert is a throwaway self-signed cert; tests dial with verification off
 // (the same bootstrap mode the client binary exposes).
 func testCert(t *testing.T) tls.Certificate {
@@ -136,12 +146,23 @@ func DialClient(t *testing.T, srv *Server) *ClientConn {
 func (c *ClientConn) Hello(token, host, user string) {
 	c.T.Helper()
 	msg := protocol.Msg{Type: protocol.TypeHello, Token: token, Host: host, User: user}
+	c.send(msg)
+}
+
+// AgentAuth sends an agent authentication message.
+func (c *ClientConn) AgentAuth(name, secret string) {
+	c.T.Helper()
+	c.send(protocol.Msg{Type: protocol.TypeAgentAuth, AgentID: name, Secret: secret})
+}
+
+func (c *ClientConn) send(msg protocol.Msg) {
+	c.T.Helper()
 	line, err := msg.Encode()
 	if err != nil {
 		c.T.Fatalf("encode: %v", err)
 	}
 	if _, err := c.Ctrl.Write(append(line, '\n')); err != nil {
-		c.T.Fatalf("write hello: %v", err)
+		c.T.Fatalf("write: %v", err)
 	}
 }
 
