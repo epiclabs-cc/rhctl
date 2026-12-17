@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS clients (
 	id          INTEGER PRIMARY KEY,
 	token_hash  BLOB NOT NULL UNIQUE,
 	host        TEXT NOT NULL DEFAULT '',
+	user        TEXT NOT NULL DEFAULT '',
 	last_seen   TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS agents (
@@ -100,9 +101,11 @@ func (s *Store) EnrollToken(hash []byte) (int64, error) {
 	return res.LastInsertId()
 }
 
-// RevokeToken deletes a token by id; later Hellos with it are refused.
+// RevokeToken deletes a token by id; later Hellos with it are refused. An
+// already-accepted session keeps running until the client disconnects —
+// severing live sessions is the client's prerogative, not the store's.
 func (s *Store) RevokeToken(id int64) error {
-	_, err := s.db.Exec(`DELETE FROM clients WHERE id = ? AND host = ''`, id)
+	_, err := s.db.Exec(`DELETE FROM clients WHERE id = ?`, id)
 	return err
 }
 
@@ -110,9 +113,9 @@ func (s *Store) RevokeToken(id int64) error {
 // matching (non-revoked) token exists. LastSeen is zero until the client's
 // first successful Hello.
 func (s *Store) LookupToken(hash []byte) (client Client, ok bool, err error) {
-	row := s.db.QueryRow(`SELECT id, host, last_seen FROM clients WHERE token_hash = ?`, hash)
+	row := s.db.QueryRow(`SELECT id, host, user, last_seen FROM clients WHERE token_hash = ?`, hash)
 	var lastSeen sql.NullTime
-	err = row.Scan(&client.ID, &client.Host, &lastSeen)
+	err = row.Scan(&client.ID, &client.Host, &client.User, &lastSeen)
 	if err == sql.ErrNoRows {
 		return Client{}, false, nil
 	}
@@ -123,11 +126,18 @@ func (s *Store) LookupToken(hash []byte) (client Client, ok bool, err error) {
 	return client, true, nil
 }
 
-// TouchClient updates a client's host/user presence after a successful Hello.
+// TouchClient records a connected client's identity and last-seen time.
 func (s *Store) TouchClient(id int64, host, user string) error {
 	_, err := s.db.Exec(
-		`UPDATE clients SET host = ?, last_seen = ? WHERE id = ?`,
-		host+"@"+user, time.Now().UTC(), id)
+		`UPDATE clients SET host = ?, user = ?, last_seen = ? WHERE id = ?`,
+		host, user, time.Now().UTC(), id)
+	return err
+}
+
+// ClearPresence marks a client disconnected (no live identity shown).
+func (s *Store) ClearPresence(id int64) error {
+	_, err := s.db.Exec(
+		`UPDATE clients SET host = '', user = '' WHERE id = ?`, id)
 	return err
 }
 
@@ -135,16 +145,16 @@ func (s *Store) TouchClient(id int64, host, user string) error {
 type Client struct {
 	ID       int64
 	Host     string
+	User     string
 	LastSeen time.Time
 }
 
 // RawClientRow is an observed client row used by tests to verify what is
 // actually stored (hashed tokens, never plaintext).
 type RawClientRow struct {
-	ID             int64
-	TokenHex       string
-	TokenPlaintext string
-	Host           string
+	ID       int64
+	TokenHex string
+	Host     string
 }
 
 // AllClientsRaw returns raw client rows including the stored token hash as
@@ -174,10 +184,11 @@ func HashHex(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// OnlineClients lists connected clients — those with a non-empty host marker.
+// OnlineClients lists currently-connected clients: enrolled tokens whose
+// identity marker is present (set on Hello, cleared on disconnect).
 func (s *Store) OnlineClients() ([]Client, error) {
 	rows, err := s.db.Query(
-		`SELECT id, host, last_seen FROM clients WHERE host <> '' ORDER BY id`)
+		`SELECT id, host, user, last_seen FROM clients WHERE host <> '' ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -185,7 +196,7 @@ func (s *Store) OnlineClients() ([]Client, error) {
 	var out []Client
 	for rows.Next() {
 		var c Client
-		if err := rows.Scan(&c.ID, &c.Host, &c.LastSeen); err != nil {
+		if err := rows.Scan(&c.ID, &c.Host, &c.User, &c.LastSeen); err != nil {
 			return nil, err
 		}
 		out = append(out, c)

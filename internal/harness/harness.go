@@ -145,6 +145,13 @@ func (c *ClientConn) Hello(token, host, user string) {
 	}
 }
 
+// Close shuts the client connection down.
+func (c *ClientConn) Close() {
+	if c.Sess != nil {
+		c.Sess.Close()
+	}
+}
+
 // ReadMsg reads one control message from the server.
 func (c *ClientConn) ReadMsg() protocol.Msg {
 	c.T.Helper()

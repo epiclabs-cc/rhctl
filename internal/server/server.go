@@ -53,7 +53,7 @@ func Handler(st *store.Store, sess *yamux.Session) {
 		log.Printf("touch client: %v", err)
 	}
 	log.Printf("client hello: id=%d host=%s user=%s", client.ID, msg.Host, msg.User)
-	if err := st.Audit("connect", client.ID, msg.Host+"@"+msg.User); err != nil {
+	if err := st.Audit("connect", client.ID, msg.Host+"/"+msg.User); err != nil {
 		log.Printf("audit: %v", err)
 	}
 	reply(ctrl, protocol.Msg{Type: protocol.TypeWelcome})
@@ -66,6 +66,7 @@ func Handler(st *store.Store, sess *yamux.Session) {
 			break
 		}
 	}
+	st.ClearPresence(client.ID)
 	st.Audit("disconnect", client.ID, msg.Host)
 	sess.Close()
 }
