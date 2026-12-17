@@ -17,6 +17,8 @@ const (
 	TypeAccept                   // client approves the requested session
 	TypeDeny                     // client refuses the requested session
 	TypeEnd                      // client disabled the connection; sever everything
+	TypeListReq                  // authenticated agent asks for the connected-client list
+	TypeList                     // server answers with the client entries
 )
 
 // Msg is one control-plane message.
@@ -29,6 +31,14 @@ type Msg struct {
 	Secret  string  `json:"secret,omitempty"`   // TypeAgentAuth: agent secret
 	Session string  `json:"session,omitempty"`  // session id for Accept/Deny/streams
 	Reason  string  `json:"reason,omitempty"`   // Reject/Deny explanation
+	Clients []Entry `json:"clients,omitempty"`  // TypeList: connected clients
+}
+
+// Entry is one connected client as reported in a TypeList message.
+type Entry struct {
+	Host     string `json:"host"`
+	User     string `json:"user"`
+	LastSeen string `json:"last_seen"` // RFC 3339
 }
 
 // Encode serialises a Msg as a single JSON line.

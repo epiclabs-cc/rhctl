@@ -37,7 +37,8 @@ CREATE TABLE IF NOT EXISTS clients (
 	token_hash  BLOB NOT NULL UNIQUE,
 	host        TEXT NOT NULL DEFAULT '',
 	user        TEXT NOT NULL DEFAULT '',
-	last_seen   TIMESTAMP
+	last_seen   TIMESTAMP,
+	online      INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS agents (
 	id       INTEGER PRIMARY KEY,
@@ -127,18 +128,19 @@ func (s *Store) LookupToken(hash []byte) (client Client, ok bool, err error) {
 	return client, true, nil
 }
 
-// TouchClient records a connected client's identity and last-seen time.
+// TouchClient records a connected client's identity and last-seen time and
+// marks it online.
 func (s *Store) TouchClient(id int64, host, user string) error {
 	_, err := s.db.Exec(
-		`UPDATE clients SET host = ?, user = ?, last_seen = ? WHERE id = ?`,
+		`UPDATE clients SET host = ?, user = ?, last_seen = ?, online = 1 WHERE id = ?`,
 		host, user, time.Now().UTC(), id)
 	return err
 }
 
-// ClearPresence marks a client disconnected (no live identity shown).
+// ClearPresence marks a client disconnected.
 func (s *Store) ClearPresence(id int64) error {
 	_, err := s.db.Exec(
-		`UPDATE clients SET host = '', user = '' WHERE id = ?`, id)
+		`UPDATE clients SET host = '', user = '', online = 0 WHERE id = ?`, id)
 	return err
 }
 
@@ -214,11 +216,11 @@ func (s *Store) AllAgentsRaw() ([]RawAgentRow, error) {
 	return out, rows.Err()
 }
 
-// OnlineClients lists currently-connected clients: enrolled tokens whose
-// identity marker is present (set on Hello, cleared on disconnect).
+// OnlineClients lists currently-connected clients: enrolled tokens marked
+// online (set on Hello, cleared on disconnect).
 func (s *Store) OnlineClients() ([]Client, error) {
 	rows, err := s.db.Query(
-		`SELECT id, host, user, last_seen FROM clients WHERE host <> '' ORDER BY id`)
+		`SELECT id, host, user, last_seen FROM clients WHERE online = 1 ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}

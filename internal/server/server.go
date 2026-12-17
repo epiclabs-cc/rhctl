@@ -25,6 +25,35 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
+// BuildCert creates a self-signed TLS certificate with the given validity
+// window. Both the server binary (long-lived) and the test harness
+// (short-lived) use this one builder.
+func BuildCert(lifetime time.Duration) (tls.Certificate, error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return tls.Certificate{}, err
+	}
+	tmpl := x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "rhctl-server"},
+		NotBefore:    time.Now(),
+		NotAfter:     time.Now().Add(lifetime),
+		DNSNames:     []string{"rhctl-server"},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, &tmpl, &tmpl, &key.PublicKey, key)
+	if err != nil {
+		return tls.Certificate{}, err
+	}
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}, nil
+}
+
+// SelfSignedCert generates an ephemeral one-year TLS certificate. A stable,
+// operator-supplied certificate is a follow-up; this is sufficient for
+// token-authenticated v1 links.
+func SelfSignedCert() (tls.Certificate, error) {
+	return BuildCert(365 * 24 * time.Hour)
+}
+
 // Handler processes one incoming connection. Its first control message
 // decides the peer kind: a Hello (client with enrollment token) or an
 // AgentAuth (support agent with credentials). Agent approval of sessions
@@ -113,12 +142,27 @@ func handleAgent(st *store.Store, sess *yamux.Session, ctrl net.Conn, r *bufio.R
 	}
 	reply(ctrl, protocol.Msg{Type: protocol.TypeWelcome})
 
-	// Authenticated agent control loop; requests arrive in ticket 04+.
-	buf := make([]byte, 4096)
+	// Authenticated agent control loop: answer list requests until the
+	// agent disconnects. (Brokering lands in later tickets.)
 	for {
-		if _, err := ctrl.Read(buf); err != nil {
+		req, err := readMsg(r)
+		if err != nil {
 			break
 		}
+		if req.Type != protocol.TypeListReq {
+			log.Printf("agent %s sent unexpected %v; ignoring", agent.Name, req.Type)
+			continue
+		}
+		clients, err := st.OnlineClients()
+		if err != nil {
+			log.Printf("online clients: %v", err)
+			continue
+		}
+		entries := make([]protocol.Entry, len(clients))
+		for i, c := range clients {
+			entries[i] = protocol.Entry{Host: c.Host, User: c.User, LastSeen: c.LastSeen.UTC().Format(time.RFC3339)}
+		}
+		reply(ctrl, protocol.Msg{Type: protocol.TypeList, Clients: entries})
 	}
 	st.Audit("agent_disconnect", agent.ID, agent.Name)
 	sess.Close()
@@ -145,26 +189,4 @@ func reply(ctrl net.Conn, msg protocol.Msg) {
 		return
 	}
 	ctrl.Write(append(line, '\n'))
-}
-
-// SelfSignedCert generates an ephemeral TLS certificate. A stable,
-// operator-supplied certificate is a follow-up; this is sufficient for
-// token-authenticated v1 links.
-func SelfSignedCert() (tls.Certificate, error) {
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		return tls.Certificate{}, err
-	}
-	tmpl := x509.Certificate{
-		SerialNumber: big.NewInt(1),
-		Subject:      pkix.Name{CommonName: "rhctl-server"},
-		NotBefore:    time.Now(),
-		NotAfter:     time.Now().Add(365 * 24 * time.Hour),
-		DNSNames:     []string{"rhctl-server"},
-	}
-	der, err := x509.CreateCertificate(rand.Reader, &tmpl, &tmpl, &key.PublicKey, key)
-	if err != nil {
-		return tls.Certificate{}, err
-	}
-	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}, nil
 }

@@ -6,14 +6,8 @@ package harness
 
 import (
 	"bufio"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/tls"
-	"crypto/x509"
-	"crypto/x509/pkix"
 	"io"
-	"math/big"
 	"net"
 	"path/filepath"
 	"testing"
@@ -97,26 +91,16 @@ func (s *Server) AddAgent(name, secret string) error {
 	return s.DB.CreateAgent(name, h)
 }
 
-// testCert is a throwaway self-signed cert; tests dial with verification off
-// (the same bootstrap mode the client binary exposes).
+// testCert is a throwaway self-signed cert via the shared builder; tests
+// dial with verification off (the same bootstrap mode the client binary
+// exposes).
 func testCert(t *testing.T) tls.Certificate {
 	t.Helper()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatalf("key: %v", err)
-	}
-	tmpl := x509.Certificate{
-		SerialNumber: big.NewInt(1),
-		Subject:      pkix.Name{CommonName: "rhctl-server"},
-		NotBefore:    time.Now(),
-		NotAfter:     time.Now().Add(time.Hour),
-		DNSNames:     []string{"rhctl-server"},
-	}
-	der, err := x509.CreateCertificate(rand.Reader, &tmpl, &tmpl, &key.PublicKey, key)
+	cert, err := server.BuildCert(time.Hour)
 	if err != nil {
 		t.Fatalf("cert: %v", err)
 	}
-	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
+	return cert
 }
 
 // ClientConn is a test client connected to a Server over the wire.
@@ -171,6 +155,12 @@ func (c *ClientConn) Close() {
 	if c.Sess != nil {
 		c.Sess.Close()
 	}
+}
+
+// ListReq asks the server for the connected-client list.
+func (c *ClientConn) ListReq() {
+	c.T.Helper()
+	c.send(protocol.Msg{Type: protocol.TypeListReq})
 }
 
 // ReadMsg reads one control message from the server.
