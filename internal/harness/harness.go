@@ -7,6 +7,7 @@ package harness
 import (
 	"bufio"
 	"crypto/tls"
+	"errors"
 	"io"
 	"net"
 	"path/filepath"
@@ -90,6 +91,52 @@ func (s *Server) AddAgent(name, secret string) error {
 		return err
 	}
 	return s.DB.CreateAgent(name, h)
+}
+
+// StartServerWithDB boots a server handler over an existing store (the
+// caller owns its lifecycle) with an ephemeral TLS listener.
+func StartServerWithDB(t *testing.T, st *store.Store) *Server {
+	t.Helper()
+	cert := testCert(t)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	sessions, err := transport.ServeServer(ln, cert)
+	if err != nil {
+		t.Fatalf("serve: %v", err)
+	}
+	s := &Server{
+		T:    t,
+		DB:   st,
+		Addr: ln.Addr().String(),
+		done: make(chan struct{}),
+	}
+	peers := server.NewPeers()
+	go func() {
+		for sess := range sessions {
+			go server.Handler(peers, st, sess)
+		}
+	}()
+	t.Cleanup(func() { ln.Close() })
+	return s
+}
+
+// CheckAgentAuth verifies a name/secret pair against the store the way the
+// server's agent-auth handler does (bcrypt compare).
+func CheckAgentAuth(t *testing.T, st *store.Store, name, secret string) error {
+	t.Helper()
+	agent, ok, err := st.LookupAgent(name)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errors.New("agent not found")
+	}
+	if bcrypt.CompareHashAndPassword(agent.SecretHash, []byte(secret)) != nil {
+		return errors.New("secret mismatch")
+	}
+	return nil
 }
 
 // testCert is a throwaway self-signed cert via the shared builder; tests

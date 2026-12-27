@@ -4,10 +4,23 @@
 
 **Blocked by:** 03 (agent accounts and server authentication).
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] `token issue` prints a fresh token exactly once; its hash is stored.
-- [ ] `token revoke <id|hash>` prevents any future connection with that token.
-- [ ] `agent add <name>` creates an account with a generated secret (printed once, stored hashed).
-- [ ] All admin actions are audit-logged.
-- [ ] Harness test issues a token, connects a client with it, revokes it, and asserts reconnect is rejected.
+- [x] `token issue` prints a fresh token exactly once; its hash is stored.
+- [x] `token revoke <id|token>` prevents any future connection with that token (accepts client id or plaintext token).
+- [x] `agent add <name>` creates an account with a generated secret (printed once, stored hashed).
+- [x] All admin actions are audit-logged (token_issue, token_revoke, agent_add).
+- [x] Harness test issues a token, connects a client with it, revokes it, and asserts reconnect is rejected.
+
+## Notes
+
+- Logic lives in `internal/admin` (called by `rhctl-server token …` /
+  `agent add` subcommands), so it's testable without spawning the binary;
+  the binary smoke test confirmed the UX.
+- `revoke` resolves the plaintext token via `LookupToken(enroll.Hash(..))`
+  and deletes that client row — plaintext never stored or logged.
+- Consistent audit failure policy: action completes, warning to stderr
+  (the alternative — failing a revoke whose store change already happened
+  — would lie about state).
+- Review-fix: single-arg invocation no longer panics; positional/flag
+  scanning deduped via `firstPositional`.
