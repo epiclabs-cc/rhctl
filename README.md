@@ -73,6 +73,19 @@ Then restart: `sudo systemctl restart rhctl-client`.
 Open **http://127.0.0.1:7780** to see pending support requests and approve
 or deny each one. Disconnect there kills any active session immediately.
 
+### Headless machines: terminal UI
+
+On a server you administer over SSH, run the same consent flow in the
+terminal instead of a browser:
+
+```sh
+RHCTL_TOKEN='rh-…' rhctl-client -server SERVER:7781 -mode tui
+```
+
+Keys: `c` connect, `d` disconnect, `up`/`down` select a pending request,
+`a` approve, `n` deny, `q` quit (quitting also disconnects). Both UIs share
+the same consent engine — approve, deny, and disconnect behave identically.
+
 ## Security posture
 
 - TLS on every link; the server cert is self-signed — the client boots with

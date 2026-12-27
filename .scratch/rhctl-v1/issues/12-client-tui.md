@@ -4,14 +4,38 @@
 
 **Blocked by:** 10 (framing — the extracted core consumes the shared conn layer).
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] Core extracted: internal package owns connect/sever/pending/answer logic; cmd/rhctl-client web UI is a view over it. All existing web-UI behaviour and tests unchanged.
-- [ ] TUI renders: connection status, pending requests (arrival order, matching web-UI semantics), approve/deny keys, disconnect action.
-- [ ] Approve/deny through the TUI exercises the exact same consent path as the web UI (same state machine, same Answer call) — proven by a harness test driving the extracted core, not the TUI itself.
-- [ ] -mode flag selects web|tui; invalid mode errors clearly.
-- [ ] Static builds stay CGO-free (bubbletea is pure Go — verify build.sh output still builds for amd64+arm64).
-- [ ] README updated (headless/TUI section).
+- [x] Core extracted: internal package owns connect/sever/pending/answer logic; cmd/rhctl-client web UI is a view over it. All existing web-UI behaviour and tests unchanged.
+- [x] TUI renders: connection status, pending requests (arrival order, matching web-UI semantics), approve/deny keys, disconnect action.
+- [x] Approve/deny through the TUI exercises the exact same consent path as the web UI (same state machine, same Answer call) — proven by a harness test driving the extracted core, not the TUI itself.
+- [x] -mode flag selects web|tui; invalid mode errors clearly.
+- [x] Static builds stay CGO-free (bubbletea is pure Go — verify build.sh output still builds for amd64+arm64).
+- [x] README updated (headless/TUI section).
+
+## Notes
+
+- `internal/hostctl.State` is the extracted consent machine (Connect/
+  Answer/Disconnect/Connected/Pending), verbatim from the old uiState
+  including the ctrl!=nil pending-removal gate, the ctrl/sess guard, and
+  the defer-reset semantics. Web UI (`ui.go`) is now purely an HTML view
+  + form router; `tui.go` is a Bubble Tea view over the same State.
+- TUI: alt-screen Bubble Tea program, 1s tick re-render (request arrival
+  and connection drop show up), per-request cursor selection with
+  up/down (or k/j), `a` approve / `n` deny on the selected request, `q`
+  disconnects-then-quits. No lipgloss import (plain text per the
+  decision); lipgloss appears in go.mod only as an indirect dep.
+- Harness tests in `internal/hostctl/hostctl_test.go` drive the core
+  against the real server: approve→agent gets a working shell, deny
+  reaches the agent and clears pending, disconnect kills a mid-command
+  shell. The exact Answer call a TUI keypress makes is what's tested.
+- `-mode` defaults to web; invalid modes fail with a clear message
+  (smoke-tested). build.sh output verified: amd64+arm64, statically
+  linked, CGO-free with bubbletea aboard.
+- Review-fixes applied: per-request selection added (was first-only);
+  unused SetIdentity test hook removed; no-op shell-shape test dropped;
+  request-wait sequence deduped into requestShell helper; htmlEscape
+  table test added (ui_test.go); README headless/TUI section written.
 
 ## Comments
 

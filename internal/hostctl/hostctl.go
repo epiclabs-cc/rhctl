@@ -1,0 +1,205 @@
+// Package hostctl owns the client's consent state machine: connect to the
+// server, surface agent requests, route the owner's approve/deny decisions,
+// and sever on demand. Both UIs (web and terminal) are thin views over a
+// State; neither touches the wire directly. The rules are the product:
+// connection exists only while connected; severing is immediate and
+// unconditional; an approved request opens exactly one shell stream.
+package hostctl
+
+import (
+	"errors"
+	"net"
+	"os"
+	"os/user"
+	"sync"
+
+	"rhctl/internal/protocol"
+	"rhctl/internal/shell"
+	"rhctl/internal/transport"
+
+	"github.com/hashicorp/yamux"
+)
+
+// Request is one agent asking for a shell.
+type Request struct {
+	Session string
+	Agent   string
+}
+
+// State is the single source of truth a UI renders and mutates.
+type State struct {
+	mu         sync.Mutex
+	server     string
+	token      string
+	insecure   bool
+	host, user string // identity presented at Hello
+	connected  bool
+	pending    []*Request // agents awaiting an answer, in arrival order
+	ctrl       net.Conn   // live control stream; nil when disconnected
+	hostSess   *yamux.Session
+	sever      chan struct{}
+}
+
+// New builds a State pointed at a server with an enrollment token. Host
+// and user identity default to the machine's hostname and current user.
+func New(server, token string, insecure bool) *State {
+	return &State{server: server, token: token, insecure: insecure,
+		host: hostname(), user: username()}
+}
+
+// Identity is presented to the server at Hello: the machine's hostname and
+// current user, captured at New.
+func hostname() string {
+	h, err := os.Hostname()
+	if err != nil {
+		return ""
+	}
+	return h
+}
+
+func username() string {
+	u, err := user.Current()
+	if err != nil {
+		return ""
+	}
+	return u.Username
+}
+
+// Connect dials the server and runs the control loop until severed. The
+// server drop tears the session down; the owner's sever channel wins races.
+func (s *State) Connect() error {
+	s.mu.Lock()
+	if s.connected {
+		s.mu.Unlock()
+		return errors.New("already connected")
+	}
+	s.sever = make(chan struct{})
+	sever := s.sever
+	s.connected = true
+	s.mu.Unlock()
+
+	defer func() {
+		s.mu.Lock()
+		s.connected = false
+		s.pending = nil
+		s.ctrl = nil
+		s.hostSess = nil
+		s.mu.Unlock()
+	}()
+
+	sess, err := transport.DialClient(s.server, "rhctl-server", s.insecure)
+	if err != nil {
+		return err
+	}
+	defer sess.Close()
+
+	ctrl, err := transport.ControlStream(sess, true)
+	if err != nil {
+		return err
+	}
+	conn := protocol.NewConn(ctrl)
+	if err := conn.Send(protocol.Msg{Type: protocol.TypeHello, Token: s.token, Host: s.host, User: s.user}); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.ctrl = ctrl
+	s.hostSess = sess
+	s.mu.Unlock()
+
+	stop := make(chan struct{})
+	go func() {
+		<-sever
+		sess.Close()
+		close(stop)
+	}()
+
+	for {
+		incoming, err := conn.Next()
+		if err != nil {
+			// Transport death or a protocol violation from the server: the
+			// link is over either way. Tear down the yamux session so no
+			// zombie UI state says connected.
+			sess.Close()
+			break
+		}
+		switch incoming.Type {
+		case protocol.TypeAgentReq:
+			s.mu.Lock()
+			s.pending = append(s.pending, &Request{Session: incoming.Session, Agent: incoming.AgentID})
+			s.mu.Unlock()
+		case protocol.TypeEnd:
+			sess.Close()
+			<-stop
+			return nil
+		}
+	}
+	<-stop
+	return nil
+}
+
+// Answer routes the owner's approve/deny decision for a session to the
+// server. Deny leaves no stream open; Accept also opens this client's
+// session stream and services it with an interactive PTY shell — that
+// stream is the consented access.
+func (s *State) Answer(session string, accept bool) error {
+	s.mu.Lock()
+	ctrl := s.ctrl
+	var sess *yamux.Session
+	if s.hostSess != nil {
+		sess = s.hostSess
+	}
+	if ctrl != nil {
+		for i, p := range s.pending {
+			if p.Session == session {
+				s.pending = append(s.pending[:i], s.pending[i+1:]...)
+				break
+			}
+		}
+	}
+	s.mu.Unlock()
+	if ctrl == nil || sess == nil {
+		return errors.New("not connected")
+	}
+	typ := protocol.TypeDeny
+	if accept {
+		typ = protocol.TypeAccept
+	}
+	if err := protocol.NewConn(ctrl).Send(protocol.Msg{Type: typ, Session: session}); err != nil {
+		return err
+	}
+	if !accept {
+		return nil
+	}
+	// Approved: open the session stream and hand it to a shell until the
+	// shell exits or the stream dies. Must happen before the server's
+	// splice window times out (10s).
+	stream, err := sess.Open()
+	if err != nil {
+		return err
+	}
+	go shell.Run(stream, stream)
+	return nil
+}
+
+// Disconnect severs the connection immediately.
+func (s *State) Disconnect() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.connected && s.sever != nil {
+		close(s.sever)
+	}
+}
+
+// Connected reports the current state for the UI.
+func (s *State) Connected() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.connected
+}
+
+// Pending returns the agent requests awaiting an answer, in arrival order.
+func (s *State) Pending() []*Request {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]*Request(nil), s.pending...)
+}

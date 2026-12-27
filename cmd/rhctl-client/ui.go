@@ -1,184 +1,15 @@
 package main
 
 import (
-	"errors"
-	"net"
 	"net/http"
 	"strings"
-	"sync"
 
-	"rhctl/internal/protocol"
-	"rhctl/internal/shell"
-	"rhctl/internal/transport"
-
-	"github.com/hashicorp/yamux"
+	"rhctl/internal/hostctl"
 )
 
-// pendingRequest is one agent asking for a shell.
-type pendingRequest struct {
-	Session string
-	Agent   string
-}
-
-// uiState is the single source of truth the web UI renders and mutates.
-// The connection exists only while connected is true: disable severs it
-// immediately and unconditionally.
-type uiState struct {
-	mu        sync.Mutex
-	server    string
-	token     string
-	insecure  bool
-	connected bool
-	pending   []*pendingRequest // agents awaiting an answer, in arrival order
-	ctrl      net.Conn          // live control stream; nil when disconnected
-	hostSess  *yamux.Session    // the live yamux session; nil when disconnected
-	sever     chan struct{}     // closed to tear the connection down
-}
-
-func newUIState(server, token string, insecure bool) *uiState {
-	return &uiState{server: server, token: token, insecure: insecure}
-}
-
-// Connect dials the server and runs the control loop until severed.
-func (s *uiState) Connect() error {
-	s.mu.Lock()
-	if s.connected {
-		s.mu.Unlock()
-		return errors.New("already connected")
-	}
-	s.sever = make(chan struct{})
-	sever := s.sever
-	s.connected = true
-	s.mu.Unlock()
-
-	defer func() {
-		s.mu.Lock()
-		s.connected = false
-		s.pending = nil
-		s.ctrl = nil
-		s.hostSess = nil
-		s.mu.Unlock()
-	}()
-
-	sess, err := transport.DialClient(s.server, "rhctl-server", s.insecure)
-	if err != nil {
-		return err
-	}
-	defer sess.Close()
-
-	ctrl, err := transport.ControlStream(sess, true)
-	if err != nil {
-		return err
-	}
-	// Hello (carrying the enrollment token), then serve agent requests:
-	// surface each in the web UI, route the user's answer back. The loop
-	// terminates when the user severs or the server drops us.
-	conn := protocol.NewConn(ctrl)
-	if err := conn.Send(protocol.Msg{Type: protocol.TypeHello, Token: s.token, Host: hostname(), User: username()}); err != nil {
-		return err
-	}
-	s.mu.Lock()
-	s.ctrl = ctrl
-	s.hostSess = sess
-	s.mu.Unlock()
-
-	stop := make(chan struct{})
-	go func() {
-		<-sever
-		sess.Close()
-		close(stop)
-	}()
-
-	for {
-		incoming, err := conn.Next()
-		if err != nil {
-			// Transport death or a protocol violation from the server: the
-			// link is over either way. Tear down the yamux session so no
-			// zombie UI state says connected.
-			sess.Close()
-			break
-		}
-		switch incoming.Type {
-		case protocol.TypeAgentReq:
-			s.mu.Lock()
-			s.pending = append(s.pending, &pendingRequest{Session: incoming.Session, Agent: incoming.AgentID})
-			s.mu.Unlock()
-		case protocol.TypeEnd:
-			sess.Close()
-			<-stop
-			return nil
-		}
-	}
-	<-stop
-	return nil
-}
-
-// Answer routes the user's approve/deny decision for a session to the
-// server. Deny leaves no stream open; Accept also opens this client's
-// session stream and services it with an interactive PTY shell — that
-// stream is the consented access.
-func (s *uiState) Answer(session string, accept bool) error {
-	s.mu.Lock()
-	ctrl := s.ctrl
-	var sess *yamux.Session
-	if s.hostSess != nil {
-		sess = s.hostSess
-	}
-	if ctrl != nil {
-		for i, p := range s.pending {
-			if p.Session == session {
-				s.pending = append(s.pending[:i], s.pending[i+1:]...)
-				break
-			}
-		}
-	}
-	s.mu.Unlock()
-	if ctrl == nil || sess == nil {
-		return errors.New("not connected")
-	}
-	typ := protocol.TypeDeny
-	if accept {
-		typ = protocol.TypeAccept
-	}
-	if err := protocol.NewConn(ctrl).Send(protocol.Msg{Type: typ, Session: session}); err != nil {
-		return err
-	}
-	if !accept {
-		return nil
-	}
-	// Approved: open the session stream and hand it to a shell until the
-	// shell exits or the stream dies. Must happen before the server's
-	// splice window times out (10s).
-	stream, err := sess.Open()
-	if err != nil {
-		return err
-	}
-	go shell.Run(stream, stream)
-	return nil
-}
-
-// Disconnect severs the connection immediately.
-func (s *uiState) Disconnect() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.connected && s.sever != nil {
-		close(s.sever)
-	}
-}
-
-// Connected reports the current state for the UI.
-func (s *uiState) Connected() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.connected
-}
-
-// Pending returns the agent requests awaiting an answer, in arrival order.
-func (s *uiState) Pending() []*pendingRequest {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return append([]*pendingRequest(nil), s.pending...)
-}
+// ui.go is the web view: a thin renderer and form router over the
+// hostctl.State consent machine. All connection and consent logic lives in
+// internal/hostctl.
 
 // htmlEscape escapes a string for safe interpolation into HTML text and
 // attribute values. Agent-controlled data (names, session ids) passes
@@ -204,7 +35,7 @@ func htmlEscape(s string) string {
 	return b.String()
 }
 
-func serveUI(addr string, s *uiState) error {
+func serveUI(addr string, s *hostctl.State) error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")

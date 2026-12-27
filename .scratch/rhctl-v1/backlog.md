@@ -28,3 +28,13 @@ Long-form thoughts are fine too — just keep them under the item's bullet
 so the sweep can lift the whole block into a ticket.
 
 ## Items
+
+* [ ] 2026-12-27 - Need to be able to know the version of the binaries, like --version (or similar) flag.
+* [ ] 2026-12-27 - Quickstart guide for end-users (client).
+* [ ] 2026-12-27 - Docs review, including technical overview of the app, setup docs (server + client) and deployment.
+* [ ] 2026-12-27 - Full security review of the app.
+
+## Questions
+
+* [ ] 2026-12-27 - I get the concept of TOFU certificate pinning, but what does "TOFU" stand for? 
+* [ ] 2026-12-27 - Is there a less interactive mode we can use for writing to files? Or some way to streamline and speed up the general developmnet process?
