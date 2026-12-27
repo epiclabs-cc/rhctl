@@ -110,21 +110,35 @@ type ClientConn struct {
 	Sess *yamux.Session
 	Ctrl net.Conn
 	R    *bufio.Reader
+	raw  net.Conn // underlying TCP conn, for unclean-kill simulation
 }
 
 // DialClient connects a test client to the server's client port.
 func DialClient(t *testing.T, srv *Server) *ClientConn {
 	t.Helper()
-	sess, err := transport.DialClient(srv.Addr, "rhctl-server", true)
+	raw, err := net.Dial("tcp", srv.Addr)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
+	conf := &tls.Config{ServerName: "rhctl-server", MinVersion: tls.VersionTLS12,
+		InsecureSkipVerify: true}
+	conn := tls.Client(raw, conf)
+	if err := conn.Handshake(); err != nil {
+		raw.Close()
+		t.Fatalf("tls handshake: %v", err)
+	}
+	sess, err := yamux.Client(conn, nil)
+	if err != nil {
+		raw.Close()
+		t.Fatalf("yamux: %v", err)
+	}
 	ctrl, err := transport.ControlStream(sess, true)
 	if err != nil {
+		raw.Close()
 		t.Fatalf("control stream: %v", err)
 	}
 	t.Cleanup(func() { sess.Close() })
-	return &ClientConn{T: t, Sess: sess, Ctrl: ctrl, R: bufio.NewReader(ctrl)}
+	return &ClientConn{T: t, Sess: sess, Ctrl: ctrl, R: bufio.NewReader(ctrl), raw: raw}
 }
 
 // Hello sends a Hello with the given token and host/user identity.
@@ -158,7 +172,13 @@ func (c *ClientConn) Close() {
 	}
 }
 
-// ListReq asks the server for the connected-client list.
+// Kill rips out the underlying TCP connection without a graceful yamux
+// close — the observable equivalent of the client process being killed.
+func (c *ClientConn) Kill() {
+	if c.raw != nil {
+		c.raw.Close()
+	}
+}
 func (c *ClientConn) ListReq() {
 	c.T.Helper()
 	c.send(protocol.Msg{Type: protocol.TypeListReq})

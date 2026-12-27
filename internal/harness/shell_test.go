@@ -108,8 +108,9 @@ func TestNoStreamWithoutAccept(t *testing.T) {
 	}
 }
 
-// auditCheck verifies an audit event with the given name was recorded.
-func auditCheck(t *testing.T, srv *harness.Server, event string) {
+// auditCheck verifies an audit event with the given name was recorded,
+// optionally with detail containing each sub.
+func auditCheck(t *testing.T, srv *harness.Server, event string, subs ...string) {
 	t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
 	for {
@@ -118,16 +119,98 @@ func auditCheck(t *testing.T, srv *harness.Server, event string) {
 			t.Fatalf("audit rows: %v", err)
 		}
 		for _, r := range rows {
-			if r.Event == event {
-				t.Logf("found audit event %q", event)
+			if r.Event != event {
+				continue
+			}
+			match := true
+			for _, sub := range subs {
+				if !strings.Contains(r.Detail, sub) {
+					match = false
+					break
+				}
+			}
+			if match {
 				return
 			}
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("audit event %q not found", event)
+			t.Fatalf("audit event %q (detail∋%v) not found", event, subs)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+}
+
+// Ticket 07: severing mid-command drops the agent immediately — the
+// agent's stream dies with an error, and the server audits session_end
+// with a reason of "client_severed".
+func TestSeverMidCommandDropsAgent(t *testing.T) {
+	srv, cl, ag, target := setupConsent(t)
+
+	ag.ShellReq(target, "")
+	req := cl.ReadMsg()
+	cl.Answer(protocol.TypeAccept, req.Session)
+	stream := cl.OpenStream()
+	go shell.Run(stream, stream)
+
+	astream := ag.OpenStream()
+	astream.Write([]byte("sleep 30\r\n"))
+	time.Sleep(200 * time.Millisecond) // let the command start
+
+	// Owner hits Disconnect: TCP teardown of the whole yamux session.
+	cl.Close()
+
+	// The agent's shell stream must die promptly.
+	astream.SetReadDeadline(time.Now().Add(3 * time.Second))
+	for {
+		buf := make([]byte, 1024)
+		_, err := astream.Read(buf)
+		if err != nil {
+			break
+		}
+	}
+
+	// And nothing answers: the shell is gone, so the attempted command
+	// produces no output. (The write itself may "succeed" into local TCP
+	// buffers — the guarantee is that no bytes flow from the dropped
+	// session, and reads hit EOF above.)
+	astream.Write([]byte("echo after-drop\r\n"))
+	astream.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
+	if n, _ := astream.Read(make([]byte, 1024)); n > 0 {
+		t.Fatalf("expected no output after client sever, got %d bytes", n)
+	}
+
+	auditCheck(t, srv, "session_end", "client_severed")
+}
+
+// Ticket 07: unclean client death (process kill ≈ abrupt TCP close with no
+// yamux goodbye) behaves identically to a UI Disconnect for the agent.
+func TestClientDeathIdenticalToDisconnect(t *testing.T) {
+	srv, cl, ag, target := setupConsent(t)
+
+	ag.ShellReq(target, "")
+	req := cl.ReadMsg()
+	cl.Answer(protocol.TypeAccept, req.Session)
+	stream := cl.OpenStream()
+	go shell.Run(stream, stream)
+
+	astream := ag.OpenStream()
+	astream.Write([]byte("sleep 30\r\n"))
+	time.Sleep(200 * time.Millisecond)
+
+	// Unclean death: kill the underlying TCP connection without a graceful
+	// yamux close — closest observable equivalent to a killed process.
+	cl.Kill()
+
+	astream.SetReadDeadline(time.Now().Add(3 * time.Second))
+	for {
+		buf := make([]byte, 1024)
+		_, err := astream.Read(buf)
+		if err != nil {
+			break
+		}
+	}
+
+	auditCheck(t, srv, "session_end", "client_severed")
 }
 
 func TestShellAudited(t *testing.T) {

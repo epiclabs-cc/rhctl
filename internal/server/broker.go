@@ -283,7 +283,7 @@ func splice(st *store.Store, clientID int64, session string, agentSess, clientSe
 			clientStream = c.stream
 		case <-timer.C:
 			log.Printf("session %s: streams not opened within %v; aborting", session, streamWait)
-			st.Audit("session_end", clientID, session+":incomplete")
+			st.Audit("session_end", clientID, "session="+session+" reason=incomplete")
 			if agentStream != nil {
 				agentStream.Close()
 			}
@@ -309,6 +309,20 @@ func splice(st *store.Store, clientID int64, session string, agentSess, clientSe
 	<-done // one direction ended; kill both
 	agentStream.Close()
 	clientStream.Close()
-	st.Audit("session_end", clientID, session)
-	log.Printf("session %s ended", session)
+	// Why it ended: if the client's yamux session is gone, the client
+	// severed (UI disconnect, process death, network loss) — all the
+	// same guarantee from the owner's point of view. If the client is
+	// alive it was the agent side or the shell itself ending; distinguish
+	// by who closed first (we observe only the survivor, so both-dead
+	// cases honestly report the client as the severer — it always is,
+	// since a shell exit never kills the client session).
+	reason := "shell_exit"
+	switch {
+	case clientSess.IsClosed():
+		reason = "client_severed"
+	case agentSess.IsClosed():
+		reason = "agent_left"
+	}
+	st.Audit("session_end", clientID, "session="+session+" reason="+reason)
+	log.Printf("session %s ended (%s)", session, reason)
 }
