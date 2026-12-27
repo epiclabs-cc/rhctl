@@ -54,11 +54,24 @@ func SelfSignedCert() (tls.Certificate, error) {
 	return BuildCert(365 * 24 * time.Hour)
 }
 
+// Peers is the shared connection registry threaded through all handlers.
+// It exists so an agent's request can reach the target client and the
+// client's answer can reach the requesting agent.
+type Peers struct {
+	Reg  *registry
+	Pend *pendingSessions
+}
+
+// NewPeers creates the shared peer state for one running server.
+func NewPeers() *Peers {
+	return &Peers{Reg: newRegistry(), Pend: newPendingSessions()}
+}
+
 // Handler processes one incoming connection. Its first control message
 // decides the peer kind: a Hello (client with enrollment token) or an
 // AgentAuth (support agent with credentials). Agent approval of sessions
 // always comes from the client — the server never grants access on its own.
-func Handler(st *store.Store, sess *yamux.Session) {
+func Handler(peers *Peers, st *store.Store, sess *yamux.Session) {
 	ctrl, err := transport.ControlStream(sess, false)
 	if err != nil {
 		sess.Close()
@@ -72,9 +85,9 @@ func Handler(st *store.Store, sess *yamux.Session) {
 	}
 	switch first.Type {
 	case protocol.TypeHello:
-		handleClient(st, sess, ctrl, r, first)
+		handleClient(peers, st, sess, ctrl, r, first)
 	case protocol.TypeAgentAuth:
-		handleAgent(st, sess, ctrl, r, first)
+		handleAgent(peers, st, sess, ctrl, r, first)
 	default:
 		sess.Close()
 	}
@@ -82,7 +95,7 @@ func Handler(st *store.Store, sess *yamux.Session) {
 
 // handleClient verifies the enrollment token, registers the client, then
 // runs the client control loop.
-func handleClient(st *store.Store, sess *yamux.Session, ctrl net.Conn, r *bufio.Reader, msg protocol.Msg) {
+func handleClient(peers *Peers, st *store.Store, sess *yamux.Session, ctrl net.Conn, r *bufio.Reader, msg protocol.Msg) {
 	hash := enroll.Hash(msg.Token)
 	client, ok, err := st.LookupToken(hash)
 	if err != nil || !ok {
@@ -100,13 +113,23 @@ func handleClient(st *store.Store, sess *yamux.Session, ctrl net.Conn, r *bufio.
 		log.Printf("audit: %v", err)
 	}
 	reply(ctrl, protocol.Msg{Type: protocol.TypeWelcome})
+	if !peers.Reg.addClient(client.ID, ctrl) {
+		log.Printf("duplicate client connection: id=%d; refusing", client.ID)
+		reply(ctrl, protocol.Msg{Type: protocol.TypeReject, Reason: "client already connected"})
+		sess.Close()
+		return
+	}
+	defer peers.Reg.removeClient(client.ID, ctrl)
 
-	// Control loop: log and wait. Agent brokering lands with the agent
-	// side (follow-on ticket). The session ends when the client disconnects.
-	buf := make([]byte, 4096)
+	// Control loop: answer agent-request messages and wait until the
+	// client disconnects.
 	for {
-		if _, err := ctrl.Read(buf); err != nil {
+		req, err := readMsg(r)
+		if err != nil {
 			break
+		}
+		if req.Type == protocol.TypeAgentReq || req.Type == protocol.TypeAccept || req.Type == protocol.TypeDeny {
+			deliverAnswer(peers, req)
 		}
 	}
 	st.ClearPresence(client.ID)
@@ -115,8 +138,8 @@ func handleClient(st *store.Store, sess *yamux.Session, ctrl net.Conn, r *bufio.
 }
 
 // handleAgent verifies agent credentials and holds the authenticated
-// session open for later requests (brokering lands in later tickets).
-func handleAgent(st *store.Store, sess *yamux.Session, ctrl net.Conn, r *bufio.Reader, msg protocol.Msg) {
+// session open for later requests: client list and shell requests.
+func handleAgent(peers *Peers, st *store.Store, sess *yamux.Session, ctrl net.Conn, r *bufio.Reader, msg protocol.Msg) {
 	agent, ok, err := st.LookupAgent(msg.AgentID)
 	if err != nil {
 		log.Printf("agent auth error: %v", err)
@@ -141,31 +164,47 @@ func handleAgent(st *store.Store, sess *yamux.Session, ctrl net.Conn, r *bufio.R
 		log.Printf("audit: %v", err)
 	}
 	reply(ctrl, protocol.Msg{Type: protocol.TypeWelcome})
+	if !peers.Reg.addAgent(agent.Name, ctrl) {
+		log.Printf("duplicate agent connection: name=%s; refusing", agent.Name)
+		reply(ctrl, protocol.Msg{Type: protocol.TypeReject, Reason: "agent already connected"})
+		sess.Close()
+		return
+	}
+	defer peers.Reg.removeAgent(agent.Name, ctrl)
 
-	// Authenticated agent control loop: answer list requests until the
-	// agent disconnects. (Brokering lands in later tickets.)
+	// Authenticated agent control loop: answer list requests and broker
+	// shell requests to the target client's control stream until the agent
+	// disconnects.
 	for {
 		req, err := readMsg(r)
 		if err != nil {
 			break
 		}
-		if req.Type != protocol.TypeListReq {
+		switch req.Type {
+		case protocol.TypeListReq:
+			sendClientList(st, ctrl)
+		case protocol.TypeAgentReq:
+			broker(peers.Reg, peers.Pend, st, agent.Name, req, ctrl)
+		default:
 			log.Printf("agent %s sent unexpected %v; ignoring", agent.Name, req.Type)
-			continue
 		}
-		clients, err := st.OnlineClients()
-		if err != nil {
-			log.Printf("online clients: %v", err)
-			continue
-		}
-		entries := make([]protocol.Entry, len(clients))
-		for i, c := range clients {
-			entries[i] = protocol.Entry{Host: c.Host, User: c.User, LastSeen: c.LastSeen.UTC().Format(time.RFC3339)}
-		}
-		reply(ctrl, protocol.Msg{Type: protocol.TypeList, Clients: entries})
 	}
 	st.Audit("agent_disconnect", agent.ID, agent.Name)
 	sess.Close()
+}
+
+// sendClientList answers an authenticated agent's list request.
+func sendClientList(st *store.Store, ctrl net.Conn) {
+	clients, err := st.OnlineClients()
+	if err != nil {
+		log.Printf("online clients: %v", err)
+		return
+	}
+	entries := make([]protocol.Entry, len(clients))
+	for i, c := range clients {
+		entries[i] = protocol.Entry{ID: c.ID, Host: c.Host, User: c.User, LastSeen: c.LastSeen.UTC().Format(time.RFC3339)}
+	}
+	reply(ctrl, protocol.Msg{Type: protocol.TypeList, Clients: entries})
 }
 
 func readMsg(r *bufio.Reader) (protocol.Msg, error) {
@@ -182,11 +221,3 @@ var dummyHash = func() []byte {
 	h, _ := bcrypt.GenerateFromPassword([]byte("invalid"), bcrypt.DefaultCost)
 	return h
 }()
-
-func reply(ctrl net.Conn, msg protocol.Msg) {
-	line, err := msg.Encode()
-	if err != nil {
-		return
-	}
-	ctrl.Write(append(line, '\n'))
-}

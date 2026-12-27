@@ -56,9 +56,10 @@ func StartServer(t *testing.T) *Server {
 		Addr: ln.Addr().String(),
 		done: make(chan struct{}),
 	}
+	peers := server.NewPeers()
 	go func() {
 		for sess := range sessions {
-			go server.Handler(st, sess)
+			go server.Handler(peers, st, sess)
 		}
 	}()
 	t.Cleanup(func() {
@@ -161,6 +162,18 @@ func (c *ClientConn) Close() {
 func (c *ClientConn) ListReq() {
 	c.T.Helper()
 	c.send(protocol.Msg{Type: protocol.TypeListReq})
+}
+
+// ShellReq asks for a shell on the client with the given id, under session.
+func (c *ClientConn) ShellReq(target int64, session string) {
+	c.T.Helper()
+	c.send(protocol.Msg{Type: protocol.TypeAgentReq, Target: target, Session: session})
+}
+
+// Answer sends the client's approve/deny decision for a session.
+func (c *ClientConn) Answer(typ protocol.MsgType, session string) {
+	c.T.Helper()
+	c.send(protocol.Msg{Type: typ, Session: session})
 }
 
 // ReadMsg reads one control message from the server.

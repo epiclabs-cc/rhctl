@@ -29,13 +29,16 @@ type Msg struct {
 	Token   string  `json:"token,omitempty"`    // TypeHello: enrollment token
 	AgentID string  `json:"agent_id,omitempty"` // TypeAgentAuth: agent name / TypeAgentReq: who is asking
 	Secret  string  `json:"secret,omitempty"`   // TypeAgentAuth: agent secret
-	Session string  `json:"session,omitempty"`  // session id for Accept/Deny/streams
+	Session string  `json:"session,omitempty"`  // session id for AgentReq/Accept/Deny/streams
+	Target  int64   `json:"target,omitempty"`   // TypeAgentReq: client id the agent wants
 	Reason  string  `json:"reason,omitempty"`   // Reject/Deny explanation
 	Clients []Entry `json:"clients,omitempty"`  // TypeList: connected clients
 }
 
-// Entry is one connected client as reported in a TypeList message.
+// Entry is one connected client as reported in a TypeList message. ID is
+// the client identifier agents use as Target in a shell request.
 type Entry struct {
+	ID       int64  `json:"id"`
 	Host     string `json:"host"`
 	User     string `json:"user"`
 	LastSeen string `json:"last_seen"` // RFC 3339

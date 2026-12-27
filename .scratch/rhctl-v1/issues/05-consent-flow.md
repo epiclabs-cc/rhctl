@@ -4,10 +4,27 @@
 
 **Blocked by:** 04 (agent client list).
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] Agent request reaches the client UI with the requesting agent's identity.
-- [ ] Client approve → agent receives approval; client deny → agent receives denial.
-- [ ] The server cannot open a session without a client Accept; deny leaves no stream open.
-- [ ] Unauthenticated agents cannot submit requests.
-- [ ] Harness test drives the full request → UI → answer round trip.
+- [x] Agent request reaches the client UI with the requesting agent's identity.
+- [x] Client approve → agent receives approval; client deny → agent receives denial.
+- [x] The server cannot open a session without a client Accept; deny leaves no stream open.
+- [x] Unauthenticated agents cannot submit requests (refused at auth; sessions torn down).
+- [x] Harness test drives the full request → UI → answer round trip.
+
+## Notes
+
+- `TypeAgentReq{AgentID, Session, Target}`; server owns session ids
+  (`s1, s2, …`) — agent-supplied ids deliberately not honored.
+- Shared `server.Peers` registry (clients by id, agents by name) +
+  pending-sessions map route requests and answers; duplicate connections
+  for the same client/agent are refused; stale-handler teardown uses
+  compare-and-delete.
+- Client UI queues multiple pending requests (arrival order) and
+  HTML-escapes agent-controlled strings (agent name, session id) before
+  rendering — review caught an injection→auto-approve risk.
+- Review-noted for later: a second `TypeAgentReq` for the same client while
+  one is pending still works (queued); pending entries leak if an agent
+  disconnects before the answer (no timeout yet) — ticket 06/09 territory.
+- No test drives the actual HTTP UI yet (wire-level only); web UI tests are
+  a known gap carried by ticket 02's debt.

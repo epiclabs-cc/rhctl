@@ -37,7 +37,8 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	peers := server.NewPeers()
 	for sess := range sessions {
-		go server.Handler(st, sess)
+		go server.Handler(peers, st, sess)
 	}
 }
