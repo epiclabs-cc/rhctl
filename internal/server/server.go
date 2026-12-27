@@ -4,7 +4,6 @@
 package server
 
 import (
-	"bufio"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -77,17 +76,17 @@ func Handler(peers *Peers, st *store.Store, sess *yamux.Session) {
 		sess.Close()
 		return
 	}
-	r := bufio.NewReader(ctrl)
-	first, err := readMsg(r)
+	conn := protocol.NewConn(ctrl)
+	first, err := conn.Next()
 	if err != nil {
 		sess.Close()
 		return
 	}
 	switch first.Type {
 	case protocol.TypeHello:
-		handleClient(peers, st, sess, ctrl, r, first)
+		handleClient(peers, st, sess, ctrl, conn, first)
 	case protocol.TypeAgentAuth:
-		handleAgent(peers, st, sess, ctrl, r, first)
+		handleAgent(peers, st, sess, ctrl, conn, first)
 	default:
 		sess.Close()
 	}
@@ -95,12 +94,12 @@ func Handler(peers *Peers, st *store.Store, sess *yamux.Session) {
 
 // handleClient verifies the enrollment token, registers the client, then
 // runs the client control loop.
-func handleClient(peers *Peers, st *store.Store, sess *yamux.Session, ctrl net.Conn, r *bufio.Reader, msg protocol.Msg) {
+func handleClient(peers *Peers, st *store.Store, sess *yamux.Session, ctrl net.Conn, conn *protocol.Conn, msg protocol.Msg) {
 	hash := enroll.Hash(msg.Token)
 	client, ok, err := st.LookupToken(hash)
 	if err != nil || !ok {
 		log.Printf("rejected hello: bad token host=%s user=%s", msg.Host, msg.User)
-		reply(ctrl, protocol.Msg{Type: protocol.TypeReject, Reason: "invalid or revoked token"})
+		replyOk(ctrl, protocol.Msg{Type: protocol.TypeReject, Reason: "invalid or revoked token"})
 		st.Audit("reject", 0, msg.Host+"/"+msg.User)
 		sess.Close()
 		return
@@ -112,10 +111,10 @@ func handleClient(peers *Peers, st *store.Store, sess *yamux.Session, ctrl net.C
 	if err := st.Audit("connect", client.ID, msg.Host+"/"+msg.User); err != nil {
 		log.Printf("audit: %v", err)
 	}
-	reply(ctrl, protocol.Msg{Type: protocol.TypeWelcome})
+	replyOk(ctrl, protocol.Msg{Type: protocol.TypeWelcome})
 	if !peers.Reg.addClient(client.ID, ctrl, sess) {
 		log.Printf("duplicate client connection: id=%d; refusing", client.ID)
-		reply(ctrl, protocol.Msg{Type: protocol.TypeReject, Reason: "client already connected"})
+		replyOk(ctrl, protocol.Msg{Type: protocol.TypeReject, Reason: "client already connected"})
 		sess.Close()
 		return
 	}
@@ -124,7 +123,7 @@ func handleClient(peers *Peers, st *store.Store, sess *yamux.Session, ctrl net.C
 	// Control loop: answer agent-request messages and wait until the
 	// client disconnects.
 	for {
-		req, err := readMsg(r)
+		req, err := conn.Next()
 		if err != nil {
 			break
 		}
@@ -139,11 +138,11 @@ func handleClient(peers *Peers, st *store.Store, sess *yamux.Session, ctrl net.C
 
 // handleAgent verifies agent credentials and holds the authenticated
 // session open for later requests: client list and shell requests.
-func handleAgent(peers *Peers, st *store.Store, sess *yamux.Session, ctrl net.Conn, r *bufio.Reader, msg protocol.Msg) {
+func handleAgent(peers *Peers, st *store.Store, sess *yamux.Session, ctrl net.Conn, conn *protocol.Conn, msg protocol.Msg) {
 	agent, ok, err := st.LookupAgent(msg.AgentID)
 	if err != nil {
 		log.Printf("agent auth error: %v", err)
-		reply(ctrl, protocol.Msg{Type: protocol.TypeReject, Reason: "authentication unavailable"})
+		replyOk(ctrl, protocol.Msg{Type: protocol.TypeReject, Reason: "authentication unavailable"})
 		sess.Close()
 		return
 	}
@@ -154,7 +153,7 @@ func handleAgent(peers *Peers, st *store.Store, sess *yamux.Session, ctrl net.Co
 	}
 	if !ok || bcrypt.CompareHashAndPassword(agent.SecretHash, []byte(msg.Secret)) != nil {
 		log.Printf("rejected agent auth: name=%s", msg.AgentID)
-		reply(ctrl, protocol.Msg{Type: protocol.TypeReject, Reason: "invalid agent credentials"})
+		replyOk(ctrl, protocol.Msg{Type: protocol.TypeReject, Reason: "invalid agent credentials"})
 		st.Audit("agent_reject", 0, msg.AgentID)
 		sess.Close()
 		return
@@ -163,10 +162,10 @@ func handleAgent(peers *Peers, st *store.Store, sess *yamux.Session, ctrl net.Co
 	if err := st.Audit("agent_connect", agent.ID, agent.Name); err != nil {
 		log.Printf("audit: %v", err)
 	}
-	reply(ctrl, protocol.Msg{Type: protocol.TypeWelcome})
+	replyOk(ctrl, protocol.Msg{Type: protocol.TypeWelcome})
 	if !peers.Reg.addAgent(agent.Name, ctrl, sess) {
 		log.Printf("duplicate agent connection: name=%s; refusing", agent.Name)
-		reply(ctrl, protocol.Msg{Type: protocol.TypeReject, Reason: "agent already connected"})
+		replyOk(ctrl, protocol.Msg{Type: protocol.TypeReject, Reason: "agent already connected"})
 		sess.Close()
 		return
 	}
@@ -176,7 +175,7 @@ func handleAgent(peers *Peers, st *store.Store, sess *yamux.Session, ctrl net.Co
 	// shell requests to the target client's control stream until the agent
 	// disconnects.
 	for {
-		req, err := readMsg(r)
+		req, err := conn.Next()
 		if err != nil {
 			break
 		}
@@ -204,15 +203,7 @@ func sendClientList(st *store.Store, ctrl net.Conn) {
 	for i, c := range clients {
 		entries[i] = protocol.Entry{ID: c.ID, Host: c.Host, User: c.User, LastSeen: c.LastSeen.UTC().Format(time.RFC3339)}
 	}
-	reply(ctrl, protocol.Msg{Type: protocol.TypeList, Clients: entries})
-}
-
-func readMsg(r *bufio.Reader) (protocol.Msg, error) {
-	line, err := r.ReadString('\n')
-	if err != nil {
-		return protocol.Msg{}, err
-	}
-	return protocol.Decode([]byte(line))
+	replyOk(ctrl, protocol.Msg{Type: protocol.TypeList, Clients: entries})
 }
 
 // dummyHash is a valid bcrypt hash of "invalid"; used to equalize timing

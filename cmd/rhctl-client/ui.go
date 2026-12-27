@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"errors"
 	"net"
 	"net/http"
@@ -74,12 +73,8 @@ func (s *uiState) Connect() error {
 	// Hello (carrying the enrollment token), then serve agent requests:
 	// surface each in the web UI, route the user's answer back. The loop
 	// terminates when the user severs or the server drops us.
-	msg := protocol.Msg{Type: protocol.TypeHello, Token: s.token, Host: hostname(), User: username()}
-	line, err := msg.Encode()
-	if err != nil {
-		return err
-	}
-	if _, err := ctrl.Write(append(line, '\n')); err != nil {
+	conn := protocol.NewConn(ctrl)
+	if err := conn.Send(protocol.Msg{Type: protocol.TypeHello, Token: s.token, Host: hostname(), User: username()}); err != nil {
 		return err
 	}
 	s.mu.Lock()
@@ -94,15 +89,14 @@ func (s *uiState) Connect() error {
 		close(stop)
 	}()
 
-	r := bufio.NewReader(ctrl)
 	for {
-		line, err := r.ReadString('\n')
+		incoming, err := conn.Next()
 		if err != nil {
+			// Transport death or a protocol violation from the server: the
+			// link is over either way. Tear down the yamux session so no
+			// zombie UI state says connected.
+			sess.Close()
 			break
-		}
-		incoming, err := protocol.Decode([]byte(line))
-		if err != nil {
-			continue
 		}
 		switch incoming.Type {
 		case protocol.TypeAgentReq:
@@ -146,11 +140,7 @@ func (s *uiState) Answer(session string, accept bool) error {
 	if accept {
 		typ = protocol.TypeAccept
 	}
-	line, err := protocol.Msg{Type: typ, Session: session}.Encode()
-	if err != nil {
-		return err
-	}
-	if _, err = ctrl.Write(append(line, '\n')); err != nil {
+	if err := protocol.NewConn(ctrl).Send(protocol.Msg{Type: typ, Session: session}); err != nil {
 		return err
 	}
 	if !accept {

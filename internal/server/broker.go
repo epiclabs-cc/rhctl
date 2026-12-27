@@ -171,18 +171,12 @@ func agentNameOf(peers *Peers, agentCtrl net.Conn) string {
 	return peers.Reg.agentName(agentCtrl)
 }
 
-// replyOk writes a message and reports whether it landed.
+// replyOk writes a framed message and reports whether it landed. It is a
+// thin wrapper over protocol.Writer so framing stays in one place; the
+// write-only Conn shares the stream with the recipient's read loop, which
+// is safe because Conn never buffers writes.
 func replyOk(ctrl net.Conn, msg protocol.Msg) bool {
-	line, err := msg.Encode()
-	if err != nil {
-		return false
-	}
-	_, err = ctrl.Write(append(line, '\n'))
-	return err == nil
-}
-
-func reply(ctrl net.Conn, msg protocol.Msg) {
-	replyOk(ctrl, msg)
+	return protocol.Writer(ctrl).Send(msg) == nil
 }
 
 // broker routes a shell request from an authenticated agent to the target
@@ -191,7 +185,7 @@ func reply(ctrl net.Conn, msg protocol.Msg) {
 func broker(reg *registry, pend *pendingSessions, st *store.Store, agentName string, req protocol.Msg, agentCtrl net.Conn) {
 	clientCtrl := reg.clientConn(req.Target)
 	if clientCtrl == nil {
-		reply(agentCtrl, protocol.Msg{Type: protocol.TypeDeny, Session: req.Session, Reason: "client not connected"})
+		replyOk(agentCtrl, protocol.Msg{Type: protocol.TypeDeny, Session: req.Session, Reason: "client not connected"})
 		return
 	}
 	// The server owns session ids. Agent-supplied ids are not honored:
@@ -205,7 +199,7 @@ func broker(reg *registry, pend *pendingSessions, st *store.Store, agentName str
 	}
 	if !replyOk(clientCtrl, forward) {
 		pend.take(session)
-		reply(agentCtrl, protocol.Msg{Type: protocol.TypeDeny, Session: session, Reason: "client unreachable"})
+		replyOk(agentCtrl, protocol.Msg{Type: protocol.TypeDeny, Session: session, Reason: "client unreachable"})
 		return
 	}
 	log.Printf("brokered agent request: agent=%s target=%d session=%s", agentName, req.Target, session)
