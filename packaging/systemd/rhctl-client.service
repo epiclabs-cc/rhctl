@@ -1,0 +1,43 @@
+[Unit]
+Description=rhctl client — consent-driven remote support endpoint
+Documentation=https://example.invalid/rhctl
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# Operator: set --server (and the token via RHCTL_TOKEN) in the override, e.g.
+#   systemctl edit rhctl-client
+#   [Service]
+#   ExecStart=
+#   ExecStart=/usr/local/bin/rhctl-client --server rhctl.example.net:7781
+#   Environment=RHCTL_TOKEN=rh-...
+# Or use EnvironmentFile=/etc/rhctl/client.env (chmod 600, root-owned) holding
+# RHCTL_TOKEN=rh-...
+#
+# The token grants nothing but enrollment-visible status — every support
+# session still requires per-session consent in the web UI below.
+ExecStart=/usr/local/bin/rhctl-client --server REPLACE_WITH_SERVER:7781
+Restart=on-failure
+RestartSec=5s
+
+# No ambient authority: the client process needs no privileges and writes no
+# state. This is a system-level unit; the UI must stay on localhost — do not
+# replace 127.0.0.1 with a routable address.
+DynamicUser=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

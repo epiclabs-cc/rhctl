@@ -1,0 +1,84 @@
+# rhctl
+
+Consent-driven remote support. A self-contained Go binary on the remote
+Linux host serves a **localhost web UI** the machine's owner uses to opt in
+to support sessions; a central server links consenting clients with support
+agents, who reach the client through a reverse tunnel. Default posture is
+closed: nothing happens on the machine without a per-session click from its
+owner, and access can be severed at any instant.
+
+## Components
+
+- **rhctl-client** — runs on the machine needing help. Serves the consent
+  UI on `127.0.0.1:7780`; with the owner's approval, opens exactly one
+  shell session to the requesting agent.
+- **rhctl-server** — the self-hosted rendezvous. Enrolls client machines
+  (tokens), authenticates agents (accounts), brokers consent, splices
+  sessions, and audit-logs everything.
+
+## Building
+
+```sh
+./build.sh          # → dist/rhctl-{client,server}-linux-{amd64,arm64}
+```
+
+Binaries are fully static (CGO off, pure-Go SQLite).
+
+## Setup (operator)
+
+On the server host:
+
+```sh
+sudo install dist/rhctl-server-linux-amd64 /usr/local/bin/rhctl-server
+rhctl-server &                        # serve mode (see -addr, -db)
+rhctl-server token issue              # → print-once enrollment token
+rhctl-server agent add alice          # → print-once agent secret
+```
+
+Every admin action is audit-logged. `token revoke <client-id|token>`
+closes future enrollment; an owner may also disconnect at any time from
+their UI.
+
+## Setup (machine owner)
+
+Your operator issues the enrollment token (see above) and hands it to you —
+it is your machine's identity with the support server. Copy the matching
+client binary to the machine, then either run it interactively:
+
+```sh
+RHCTL_TOKEN='rh-…' rhctl-client -server SERVER:7781
+```
+
+— which prints the localhost UI address, or install it as a service:
+
+```sh
+sudo install rhctl-client-linux-amd64 /usr/local/bin/rhctl-client
+sudo cp packaging/systemd/rhctl-client.service /etc/systemd/system/
+sudo systemctl enable --now rhctl-client
+sudo systemctl edit rhctl-client
+```
+
+In the editor that `systemctl edit` opens, write (note the required first
+line that blanks the packaged ExecStart):
+
+```ini
+[Service]
+ExecStart=
+ExecStart=/usr/local/bin/rhctl-client -server YOURSERVER:7781
+Environment=RHCTL_TOKEN=rh-…
+```
+
+Then restart: `sudo systemctl restart rhctl-client`.
+
+Open **http://127.0.0.1:7780** to see pending support requests and approve
+or deny each one. Disconnect there kills any active session immediately.
+
+## Security posture
+
+- TLS on every link; the server cert is self-signed — the client boots with
+  `-insecure-skip-verify` once if you have no CA, which is **unsafe** and
+  meant only for a first contact you control out-of-band. Certificate
+  pinning is planned.
+- Enrollment tokens and agent secrets are shown once, stored hashed.
+- Sessions are per-request, per-approved; no standing remote access.
+- Audit log: connects, consents, sessions, severs, admin actions.

@@ -1,0 +1,4 @@
+dist/
+rhctl.db
+rhctl.db-*
+*.test
