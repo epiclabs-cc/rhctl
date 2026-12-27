@@ -20,6 +20,8 @@ Scaffolding in progress; this section will grow as the build is wired up.
 
 Local markdown: issues live as files under `.scratch/<feature-slug>/`. See `docs/agents/issue-tracker.md`. (Intends to migrate to GitLab/GitHub later.)
 
+Raw ideas and next-ups land in `.scratch/rhctl-v1/backlog.md` first; at the start of each work session, sweep that file into proper tickets (or ask) before picking up new work.
+
 ### Triage labels
 
 Default vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`), recorded on the `Status:` line of each issue file. See `docs/agents/triage-labels.md`.
