@@ -113,7 +113,7 @@ func handleClient(peers *Peers, st *store.Store, sess *yamux.Session, ctrl net.C
 		log.Printf("audit: %v", err)
 	}
 	reply(ctrl, protocol.Msg{Type: protocol.TypeWelcome})
-	if !peers.Reg.addClient(client.ID, ctrl) {
+	if !peers.Reg.addClient(client.ID, ctrl, sess) {
 		log.Printf("duplicate client connection: id=%d; refusing", client.ID)
 		reply(ctrl, protocol.Msg{Type: protocol.TypeReject, Reason: "client already connected"})
 		sess.Close()
@@ -129,7 +129,7 @@ func handleClient(peers *Peers, st *store.Store, sess *yamux.Session, ctrl net.C
 			break
 		}
 		if req.Type == protocol.TypeAgentReq || req.Type == protocol.TypeAccept || req.Type == protocol.TypeDeny {
-			deliverAnswer(peers, req)
+			deliverAnswer(peers, st, client.ID, req)
 		}
 	}
 	st.ClearPresence(client.ID)
@@ -164,7 +164,7 @@ func handleAgent(peers *Peers, st *store.Store, sess *yamux.Session, ctrl net.Co
 		log.Printf("audit: %v", err)
 	}
 	reply(ctrl, protocol.Msg{Type: protocol.TypeWelcome})
-	if !peers.Reg.addAgent(agent.Name, ctrl) {
+	if !peers.Reg.addAgent(agent.Name, ctrl, sess) {
 		log.Printf("duplicate agent connection: name=%s; refusing", agent.Name)
 		reply(ctrl, protocol.Msg{Type: protocol.TypeReject, Reason: "agent already connected"})
 		sess.Close()

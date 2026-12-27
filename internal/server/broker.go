@@ -1,41 +1,52 @@
 package server
 
 import (
-	"fmt"
+	crypto_rand "crypto/rand"
+	"encoding/base64"
+	"io"
 	"log"
 	"net"
 	"sync"
+	"time"
 
 	"rhctl/internal/protocol"
 	"rhctl/internal/store"
+
+	"github.com/hashicorp/yamux"
 )
 
 // registry tracks live peer connections: clients by enrolled id, agents by
 // authenticated name. It exists so the two handlers can reach each other —
 // an agent's request must find the target client's control stream, and the
-// client's answer must find the requesting agent's.
+// client's answer must find the requesting agent's. Yamux sessions are kept
+// too: session streams (shells) are opened on them after consent.
 type registry struct {
-	mu      sync.Mutex
-	clients map[int64]net.Conn  // client id -> control stream
-	agents  map[string]net.Conn // agent name -> control stream
+	mu         sync.Mutex
+	clients    map[int64]net.Conn // client id -> control stream
+	clientSess map[int64]*yamux.Session
+	agents     map[string]net.Conn // agent name -> control stream
+	agentSess  map[string]*yamux.Session
 }
 
 func newRegistry() *registry {
 	return &registry{
-		clients: make(map[int64]net.Conn),
-		agents:  make(map[string]net.Conn),
+		clients:    make(map[int64]net.Conn),
+		clientSess: make(map[int64]*yamux.Session),
+		agents:     make(map[string]net.Conn),
+		agentSess:  make(map[string]*yamux.Session),
 	}
 }
 
 // addClient registers the live control stream for a client id, returning
 // false if another live connection already holds it.
-func (r *registry) addClient(id int64, ctrl net.Conn) bool {
+func (r *registry) addClient(id int64, ctrl net.Conn, sess *yamux.Session) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if _, live := r.clients[id]; live {
 		return false
 	}
 	r.clients[id] = ctrl
+	r.clientSess[id] = sess
 	return true
 }
 
@@ -46,18 +57,20 @@ func (r *registry) removeClient(id int64, ctrl net.Conn) {
 	defer r.mu.Unlock()
 	if r.clients[id] == ctrl {
 		delete(r.clients, id)
+		delete(r.clientSess, id)
 	}
 }
 
 // addAgent registers the live control stream for an agent name, returning
 // false if another live connection already holds it.
-func (r *registry) addAgent(name string, ctrl net.Conn) bool {
+func (r *registry) addAgent(name string, ctrl net.Conn, sess *yamux.Session) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if _, live := r.agents[name]; live {
 		return false
 	}
 	r.agents[name] = ctrl
+	r.agentSess[name] = sess
 	return true
 }
 
@@ -67,6 +80,7 @@ func (r *registry) removeAgent(name string, ctrl net.Conn) {
 	defer r.mu.Unlock()
 	if r.agents[name] == ctrl {
 		delete(r.agents, name)
+		delete(r.agentSess, name)
 	}
 }
 
@@ -82,6 +96,37 @@ func (r *registry) agentConn(name string) net.Conn {
 	return r.agents[name]
 }
 
+// agentSession returns the yamux session carrying an agent's streams.
+func (r *registry) agentSession(ctrl net.Conn) *yamux.Session {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for name, conn := range r.agents {
+		if conn == ctrl {
+			return r.agentSess[name]
+		}
+	}
+	return nil
+}
+
+// agentName returns the authenticated agent name owning a control stream.
+func (r *registry) agentName(ctrl net.Conn) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for name, conn := range r.agents {
+		if conn == ctrl {
+			return name
+		}
+	}
+	return ""
+}
+
+// clientSession returns the yamux session carrying a client's streams.
+func (r *registry) clientSession(id int64) *yamux.Session {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.clientSess[id]
+}
+
 // pendingSessions maps session ids to the agent connection awaiting the
 // client's answer.
 type pendingSessions struct {
@@ -94,12 +139,21 @@ func newPendingSessions() *pendingSessions {
 	return &pendingSessions{byID: make(map[string]net.Conn)}
 }
 
-// newID allocates a fresh session id and remembers which agent awaits it.
+// newID allocates a cryptographically random session id and remembers
+// which agent awaits it. Randomness matters: a hostile client that guesses
+// another session's id must not be able to complete or hijack it.
 func (p *pendingSessions) newID(agentCtrl net.Conn) string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.next++
-	id := fmt.Sprintf("s%d", p.next)
+	var id string
+	for {
+		b := make([]byte, 12)
+		crypto_rand.Read(b)
+		id = "s-" + base64.RawURLEncoding.EncodeToString(b)
+		if _, taken := p.byID[id]; !taken {
+			break
+		}
+	}
 	p.byID[id] = agentCtrl
 	return id
 }
@@ -110,6 +164,11 @@ func (p *pendingSessions) take(id string) net.Conn {
 	conn := p.byID[id]
 	delete(p.byID, id)
 	return conn
+}
+
+// agentNameOf finds the authenticated agent name behind a control stream.
+func agentNameOf(peers *Peers, agentCtrl net.Conn) string {
+	return peers.Reg.agentName(agentCtrl)
 }
 
 // replyOk writes a message and reports whether it landed.
@@ -154,20 +213,102 @@ func broker(reg *registry, pend *pendingSessions, st *store.Store, agentName str
 }
 
 // deliverAnswer routes a control message for a pending session (the
-// client's Accept/Deny) back to the requesting agent. Deny leaves no stream
-// open — there is nothing to open.
-func deliverAnswer(peers *Peers, msg protocol.Msg) {
+// client's Accept/Deny) back to the requesting agent. On Accept, the two
+// sides are told which session is live and the server starts waiting for
+// both session streams to splice them. Deny leaves no stream open — there
+// is nothing to open.
+func deliverAnswer(peers *Peers, st *store.Store, clientID int64, msg protocol.Msg) {
 	agentCtrl := peers.Pend.take(msg.Session)
 	if agentCtrl == nil {
 		log.Printf("answer for unknown session %s; dropping", msg.Session)
 		return
 	}
-	answer := protocol.Msg{Type: msg.Type, Session: msg.Session}
-	if msg.Type == protocol.TypeDeny && msg.Reason != "" {
-		answer.Reason = msg.Reason
+	if msg.Type != protocol.TypeAccept {
+		answer := protocol.Msg{Type: msg.Type, Session: msg.Session}
+		if msg.Type == protocol.TypeDeny && msg.Reason != "" {
+			answer.Reason = msg.Reason
+		}
+		if !replyOk(agentCtrl, answer) {
+			log.Printf("agent gone before answer for session %s", msg.Session)
+		}
+		log.Printf("delivered %v for session %s", msg.Type, msg.Session)
+		return
 	}
-	if !replyOk(agentCtrl, answer) {
-		log.Printf("agent gone before answer for session %s", msg.Session)
+	// Accepted: the agent gets the confirmation, both sides know the
+	// session id, and the splice begins when their streams arrive.
+	if !replyOk(agentCtrl, protocol.Msg{Type: protocol.TypeAccept, Session: msg.Session}) {
+		log.Printf("agent gone before accept for session %s", msg.Session)
+		return
 	}
-	log.Printf("delivered %v for session %s", msg.Type, msg.Session)
+	agentSess := peers.Reg.agentSession(agentCtrl)
+	clientSess := peers.Reg.clientSession(clientID)
+	if agentSess == nil || clientSess == nil {
+		log.Printf("cannot splice session %s: missing yamux session", msg.Session)
+		return
+	}
+	st.Audit("agent_open", clientID, "agent="+agentNameOf(peers, agentCtrl)+" session="+msg.Session)
+	go splice(st, clientID, msg.Session, agentSess, clientSess)
+	log.Printf("session %s approved; splicing agent and client streams", msg.Session)
+}
+
+// splice waits for one session stream from each side (the first stream each
+// opens after consent) and bridges them until either side closes. Streams
+// must arrive within streamWait; when it ends, the session is closed and
+// audited.
+const streamWait = 10 * time.Second
+
+func splice(st *store.Store, clientID int64, session string, agentSess, clientSess *yamux.Session) {
+	type accepted struct {
+		stream net.Conn
+		err    error
+	}
+	agentCh := make(chan accepted, 1)
+	clientCh := make(chan accepted, 1)
+	go func() {
+		s, err := agentSess.Accept()
+		agentCh <- accepted{s, err}
+	}()
+	go func() {
+		s, err := clientSess.Accept()
+		clientCh <- accepted{s, err}
+	}()
+	timer := time.NewTimer(streamWait)
+	defer timer.Stop()
+	var agentStream, clientStream net.Conn
+	for agentStream == nil || clientStream == nil {
+		select {
+		case a := <-agentCh:
+			agentStream = a.stream
+		case c := <-clientCh:
+			clientStream = c.stream
+		case <-timer.C:
+			log.Printf("session %s: streams not opened within %v; aborting", session, streamWait)
+			st.Audit("session_end", clientID, session+":incomplete")
+			if agentStream != nil {
+				agentStream.Close()
+			}
+			if clientStream != nil {
+				clientStream.Close()
+			}
+			return
+		}
+	}
+	if agentStream == nil || clientStream == nil { // defensive; can't happen
+		return
+	}
+	log.Printf("session %s spliced: piping agent <-> client shell", session)
+	done := make(chan struct{}, 2)
+	go func() {
+		io.Copy(agentStream, clientStream)
+		done <- struct{}{}
+	}()
+	go func() {
+		io.Copy(clientStream, agentStream)
+		done <- struct{}{}
+	}()
+	<-done // one direction ended; kill both
+	agentStream.Close()
+	clientStream.Close()
+	st.Audit("session_end", clientID, session)
+	log.Printf("session %s ended", session)
 }

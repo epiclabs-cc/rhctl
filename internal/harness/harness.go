@@ -176,6 +176,17 @@ func (c *ClientConn) Answer(typ protocol.MsgType, session string) {
 	c.send(protocol.Msg{Type: typ, Session: session})
 }
 
+// OpenStream opens a new yamux stream on the connection (the per-session
+// data channel used for shell traffic).
+func (c *ClientConn) OpenStream() net.Conn {
+	c.T.Helper()
+	stream, err := c.Sess.Open()
+	if err != nil {
+		c.T.Fatalf("open stream: %v", err)
+	}
+	return stream
+}
+
 // ReadMsg reads one control message from the server.
 func (c *ClientConn) ReadMsg() protocol.Msg {
 	c.T.Helper()

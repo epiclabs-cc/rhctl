@@ -9,7 +9,10 @@ import (
 	"sync"
 
 	"rhctl/internal/protocol"
+	"rhctl/internal/shell"
 	"rhctl/internal/transport"
+
+	"github.com/hashicorp/yamux"
 )
 
 // pendingRequest is one agent asking for a shell.
@@ -29,6 +32,7 @@ type uiState struct {
 	connected bool
 	pending   []*pendingRequest // agents awaiting an answer, in arrival order
 	ctrl      net.Conn          // live control stream; nil when disconnected
+	hostSess  *yamux.Session    // the live yamux session; nil when disconnected
 	sever     chan struct{}     // closed to tear the connection down
 }
 
@@ -53,6 +57,7 @@ func (s *uiState) Connect() error {
 		s.connected = false
 		s.pending = nil
 		s.ctrl = nil
+		s.hostSess = nil
 		s.mu.Unlock()
 	}()
 
@@ -79,6 +84,7 @@ func (s *uiState) Connect() error {
 	}
 	s.mu.Lock()
 	s.ctrl = ctrl
+	s.hostSess = sess
 	s.mu.Unlock()
 
 	stop := make(chan struct{})
@@ -114,10 +120,16 @@ func (s *uiState) Connect() error {
 }
 
 // Answer routes the user's approve/deny decision for a session to the
-// server. Deny leaves no stream open; Accept is where ticket 06 splices.
+// server. Deny leaves no stream open; Accept also opens this client's
+// session stream and services it with an interactive PTY shell — that
+// stream is the consented access.
 func (s *uiState) Answer(session string, accept bool) error {
 	s.mu.Lock()
 	ctrl := s.ctrl
+	var sess *yamux.Session
+	if s.hostSess != nil {
+		sess = s.hostSess
+	}
 	if ctrl != nil {
 		for i, p := range s.pending {
 			if p.Session == session {
@@ -127,7 +139,7 @@ func (s *uiState) Answer(session string, accept bool) error {
 		}
 	}
 	s.mu.Unlock()
-	if ctrl == nil {
+	if ctrl == nil || sess == nil {
 		return errors.New("not connected")
 	}
 	typ := protocol.TypeDeny
@@ -138,8 +150,21 @@ func (s *uiState) Answer(session string, accept bool) error {
 	if err != nil {
 		return err
 	}
-	_, err = ctrl.Write(append(line, '\n'))
-	return err
+	if _, err = ctrl.Write(append(line, '\n')); err != nil {
+		return err
+	}
+	if !accept {
+		return nil
+	}
+	// Approved: open the session stream and hand it to a shell until the
+	// shell exits or the stream dies. Must happen before the server's
+	// splice window times out (10s).
+	stream, err := sess.Open()
+	if err != nil {
+		return err
+	}
+	go shell.Run(stream, stream)
+	return nil
 }
 
 // Disconnect severs the connection immediately.
