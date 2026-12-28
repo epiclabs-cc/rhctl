@@ -144,6 +144,13 @@ func (s *Store) ClearPresence(id int64) error {
 	return err
 }
 
+// TouchSeen refreshes a connected client's last-seen time (heartbeat).
+func (s *Store) TouchSeen(id int64) error {
+	_, err := s.db.Exec(
+		`UPDATE clients SET last_seen = ? WHERE id = ?`, time.Now().UTC(), id)
+	return err
+}
+
 // Client is one enrolled (or connected) host.
 type Client struct {
 	ID       int64

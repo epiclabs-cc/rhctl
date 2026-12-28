@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/user"
 	"sync"
+	"time"
 
 	"rhctl/internal/protocol"
 	"rhctl/internal/shell"
@@ -26,6 +27,10 @@ type Request struct {
 	Agent   string
 }
 
+// heartbeatInterval is how often a connected client proves liveness to the
+// server (refreshing last_seen). Tests override it.
+const defaultHeartbeat = 30 * time.Second
+
 // State is the single source of truth a UI renders and mutates.
 type State struct {
 	mu         sync.Mutex
@@ -38,13 +43,22 @@ type State struct {
 	ctrl       net.Conn   // live control stream; nil when disconnected
 	hostSess   *yamux.Session
 	sever      chan struct{}
+	heartbeat  time.Duration // ping interval; defaultHeartbeat unless overridden
 }
 
 // New builds a State pointed at a server with an enrollment token. Host
 // and user identity default to the machine's hostname and current user.
 func New(server, token string, insecure bool) *State {
 	return &State{server: server, token: token, insecure: insecure,
-		host: hostname(), user: username()}
+		host: hostname(), user: username(), heartbeat: defaultHeartbeat}
+}
+
+// SetHeartbeat overrides the ping interval (tests and slow-network tuning).
+// Takes effect on the next Connect.
+func (s *State) SetHeartbeat(d time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.heartbeat = d
 }
 
 // Identity is presented to the server at Hello: the machine's hostname and
@@ -76,6 +90,7 @@ func (s *State) Connect() error {
 	s.sever = make(chan struct{})
 	sever := s.sever
 	s.connected = true
+	heartbeat := s.heartbeat // read under mu; SetHeartbeat takes effect next Connect
 	s.mu.Unlock()
 
 	defer func() {
@@ -111,6 +126,25 @@ func (s *State) Connect() error {
 		<-sever
 		sess.Close()
 		close(stop)
+	}()
+
+	// Heartbeat: prove liveness so last_seen stays fresh while connected.
+	// Uses the shared conn: protocol.Conn.Send does exactly one Write per
+	// framed message and yamux stream writes are goroutine-safe, so a ping
+	// interleaved with an Answer send cannot corrupt frames.
+	go func() {
+		ticker := time.NewTicker(heartbeat)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-ticker.C:
+				if err := conn.Send(protocol.Msg{Type: protocol.TypePing}); err != nil {
+					return // control loop will notice the dead link too
+				}
+			}
+		}
 	}()
 
 	for {

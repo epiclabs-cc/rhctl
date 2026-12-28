@@ -127,8 +127,15 @@ func handleClient(peers *Peers, st *store.Store, sess *yamux.Session, ctrl net.C
 		if err != nil {
 			break
 		}
-		if req.Type == protocol.TypeAgentReq || req.Type == protocol.TypeAccept || req.Type == protocol.TypeDeny {
+		switch req.Type {
+		case protocol.TypeAccept, protocol.TypeDeny:
 			deliverAnswer(peers, st, client.ID, req)
+		case protocol.TypePing:
+			// Heartbeat: liveness bookkeeping only — refresh last_seen;
+			// deliberately not audited (ping traffic would drown the trail).
+			if err := st.TouchSeen(client.ID); err != nil {
+				log.Printf("touch seen: %v", err)
+			}
 		}
 	}
 	st.ClearPresence(client.ID)

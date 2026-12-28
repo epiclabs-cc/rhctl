@@ -19,6 +19,7 @@ const (
 	TypeEnd                      // client disabled the connection; sever everything
 	TypeListReq                  // authenticated agent asks for the connected-client list
 	TypeList                     // server answers with the client entries
+	TypePing                     // client heartbeat; refreshes last_seen, no reply
 )
 
 // Msg is one control-plane message.

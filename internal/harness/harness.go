@@ -243,6 +243,12 @@ func (c *ClientConn) Answer(typ protocol.MsgType, session string) {
 	c.send(protocol.Msg{Type: typ, Session: session})
 }
 
+// Ping sends a client heartbeat.
+func (c *ClientConn) Ping() {
+	c.T.Helper()
+	c.send(protocol.Msg{Type: protocol.TypePing})
+}
+
 // OpenStream opens a new yamux stream on the connection (the per-session
 // data channel used for shell traffic).
 func (c *ClientConn) OpenStream() net.Conn {

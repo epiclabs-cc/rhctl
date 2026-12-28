@@ -1,7 +1,9 @@
 // Conn frames protocol messages over a control stream: newline-delimited
 // JSON with a hard cap on line length, so a hostile peer cannot force
-// unbounded memory by sending a giant line without a newline. One Conn per
-// control stream; safe for use by a single goroutine (the control loop).
+// unbounded memory by sending a giant line without a newline. Reads belong
+// to one goroutine; concurrent Sends are safe (each is a single Write of
+// one framed line — yamux/net.Conn writes are goroutine-safe), so a
+// heartbeat goroutine may share the Conn with the control loop's sends.
 package protocol
 
 import (
@@ -30,7 +32,8 @@ type Conn struct {
 }
 
 // NewConn wraps a control stream. The bufio.Reader takes ownership of
-// buffered reading for this connection's lifetime.
+// buffered reading for this connection's lifetime; reads (Next) belong to
+// one goroutine while Sends may come from several.
 func NewConn(rw io.ReadWriter) *Conn {
 	return &Conn{r: bufio.NewReaderSize(rw, 4096), w: rw}
 }
