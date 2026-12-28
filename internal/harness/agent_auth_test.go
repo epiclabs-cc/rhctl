@@ -6,6 +6,7 @@ import (
 
 	"rhctl/internal/harness"
 	"rhctl/internal/protocol"
+	"rhctl/internal/server"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -60,14 +61,18 @@ func TestAgentAuthUnknownAgent(t *testing.T) {
 }
 
 // Ticket 03: repeated failed attempts don't crash the server — a fresh
-// connection with valid credentials still works afterwards.
+// connection with valid credentials still works afterwards. (Since ticket
+// 21 the limiter throttles same-source failures; reset it to keep this
+// ticket's premise — resilience, not rate policy — isolated.)
 func TestAgentAuthRepeatedFailuresThenSuccess(t *testing.T) {
+	server.ResetRateLimit()
+	t.Cleanup(server.ResetRateLimit)
 	srv := harness.StartServer(t)
 	if err := srv.AddAgent("linus", "kernel-secret"); err != nil {
 		t.Fatalf("add agent: %v", err)
 	}
 
-	for i := 0; i < 5; i++ {
+	for i := 0; i < server.MaxAuthFailures-1; i++ {
 		c := harness.DialClient(t, srv)
 		c.AgentAuth("linus", "bad-"+string(rune('a'+i)))
 		if msg := c.ReadMsg(); msg.Type != protocol.TypeReject {

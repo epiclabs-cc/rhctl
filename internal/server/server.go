@@ -192,6 +192,13 @@ func handleClient(peers *Peers, st *store.Store, sess *yamux.Session, ctrl net.C
 // handleAgent verifies agent credentials and holds the authenticated
 // session open for later requests: client list and shell requests.
 func handleAgent(peers *Peers, st *store.Store, sess *yamux.Session, ctrl net.Conn, conn *protocol.Conn, msg protocol.Msg) {
+	source := sourceOf(ctrl)
+	if wait := sharedLimiter.throttle(source); wait > 0 {
+		log.Printf("throttled agent auth from %s: %v remaining", source, wait)
+		replyOk(ctrl, protocol.Msg{Type: protocol.TypeReject, Reason: "too many failed attempts; try later"})
+		sess.Close()
+		return
+	}
 	agent, ok, err := st.LookupAgent(msg.AgentID)
 	if err != nil {
 		log.Printf("agent auth error: %v", err)
@@ -206,12 +213,14 @@ func handleAgent(peers *Peers, st *store.Store, sess *yamux.Session, ctrl net.Co
 	}
 	if !ok || bcrypt.CompareHashAndPassword(agent.SecretHash, []byte(msg.Secret)) != nil {
 		log.Printf("rejected agent auth: name=%s", msg.AgentID)
+		sharedLimiter.recordFailure(source)
 		replyOk(ctrl, protocol.Msg{Type: protocol.TypeReject, Reason: "invalid agent credentials"})
 		st.Audit("agent_reject", 0, msg.AgentID)
 		sess.Close()
 		return
 	}
 	log.Printf("agent authenticated: id=%d name=%s", agent.ID, agent.Name)
+	sharedLimiter.recordSuccess(source)
 	if err := st.Audit("agent_connect", agent.ID, agent.Name); err != nil {
 		log.Printf("audit: %v", err)
 	}

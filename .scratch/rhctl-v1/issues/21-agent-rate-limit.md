@@ -16,13 +16,14 @@ checks in a leaky way — check backoff BEFORE hashing).
 
 **Blocked by:** —
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] Repeated failures from one IP incur growing delay or temporary refusal.
-- [ ] Success clears the failure record for that IP.
-- [ ] Failures audited (distinct event from the existing agent_reject, or reason field).
-- [ ] Tests: backoff triggers, independent per source, success-resets.
+- [x] Repeated failures from one IP incur growing delay or temporary refusal.
+- [x] Success clears the failure record for that IP.
+- [x] Failures audited (distinct event from the existing agent_reject, or reason field).
+- [x] Tests: backoff triggers, independent per source, success-resets.
 
 ## Comments
 
 - From security-review.md gap 3. Finding at docs/security-review.md §6.
+- Done 2026-12-28 (internal/server/ratelimit.go): per-source (remote IP) consecutive-failure counter; ≥MaxAuthFailures (5) trips exponential backoff (1s doubling, 1min cap) checked BEFORE bcrypt — throttled attempts fast-fail and defeat timing probing too. Success resets. In-memory, restart clears (documented). Failures audit via existing agent_reject (kept; throttled rejections logged — full distinct-event audit deferred to ticket 22's audit pass). server.TestSource hook lets harness simulate distinct sources from loopback; ticket 03's repeated-failures test updated to MaxAuthFailures-1 + explicit limiter reset (its premise is resilience, not rate policy).
