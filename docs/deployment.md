@@ -1,0 +1,62 @@
+# Deployment & hardening checklist
+
+For operators running the server, and anyone managing fleets of clients.
+Reference: [setup.md](setup.md), [architecture.md](architecture.md).
+
+## Network posture
+
+- The **client needs only outbound** TLS to `SERVER:7781`. Its UI listens on
+  `127.0.0.1:7780` (loopback only). A firewall denying all inbound traffic to
+  clients is the intended posture, not an obstacle.
+- The **server** must accept inbound TLS on its listen address (default
+  `:7781`) from both clients and agents. TLS 1.2 minimum on all links.
+
+## systemd sandboxing (client unit as shipped)
+
+`packaging/systemd/rhctl-client.service` already includes: `DynamicUser=yes`,
+`NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`,
+`RestrictAddressFamilies`, `RestrictNamespaces`, `RestrictSUIDSGID`,
+`LockPersonality`, `MemoryDenyWriteExecute`, `SystemCallArchitectures=native`,
+and an empty `CapabilityBoundingSet=`. Don't weaken these when overriding
+ExecStart via `systemctl edit` — overlay sections only replace what you write,
+so ship your ExecStart/Environment without touching the hardening lines.
+
+## Pin store (TOFU)
+
+- Location: `$RHCTL_HOME/pins.json` (unit: `/var/lib/rhctl/pins.json`),
+  else `~/.config/rhctl/pins.json`; written 0600 atomically.
+- Pins are keyed by the address string exactly as dialed — DNS name and IP
+  produce separate pins; be consistent in configs.
+- **Certificate rotation:** the server cert is self-signed and regenerated on
+  each server start, so planned rotation is: stop server → restart → delete
+  the pin entry (currently: remove the `addr` key from `pins.json`, or the
+  file) on affected clients → they re-pin on next connect. Verify the new
+  fingerprint out-of-band if you can; deleting the pin blindly re-enables
+  first-use trust for one connection.
+- Clients only ever reconnect successfully to a server whose cert matches the
+  pin — an attacker with a different cert is refused even if TLS chain
+  validation is skipped.
+
+## Secrets
+
+- Enrollment tokens and agent secrets print once at creation; rotate by
+  issuing a replacement and revoking the old one (`token revoke`).
+- Back up the server's `rhctl.db` (contains only hashes, not secrets) — see
+  [setup.md](setup.md#server).
+
+## Audit review
+
+All connect/consent/session/admin events land in the server's audit log
+(event names in [architecture.md](architecture.md#audit)). Recommended
+routine: review `session_end` reasons and `agent_request` cadence for
+patterns (unexpected hours, repeated denies followed by an approve).
+
+## Known gaps (v1.x, honest list)
+
+- SHA256SUMS in releases is unsigned — a compromised release host could swap
+  binary and checksums together. Verify fingerprints out-of-band for
+  high-assurance installs.
+- No server systemd unit ships in v1; run the server under your own
+  supervisor.
+- There is no CLI to remove a single pin; file deletion is the mechanism.
+- mTLS and full session I/O recording are deferred (see project-brief).

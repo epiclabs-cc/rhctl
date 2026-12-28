@@ -11,14 +11,15 @@ Keep README as the front door linking to these; don't duplicate content.
 
 **Blocked by:** 16 (installer) — the quickstart and setup docs must reflect what the installer actually does.
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] Quickstart doc written and linked from README.
-- [ ] Technical overview doc written (single home for the architecture facts).
-- [ ] Setup split out (server + client), README trimmed to entry points.
-- [ ] Deployment/hardening doc written.
-- [ ] No fact contradicts project-brief.md; cross-links from brief added where the brief defers detail.
+- [x] Quickstart doc written and linked from README.
+- [x] Technical overview doc written (single home for the architecture facts).
+- [x] Setup split out (server + client), README trimmed to entry points.
+- [x] Deployment/hardening doc written.
+- [x] No fact contradicts project-brief.md; cross-links from brief added where the brief defers detail.
 
 ## Comments
 
 - From backlog 2026-12-27: "Quickstart guide for end-users (client)" and "Docs review, including technical overview of the app, setup docs (server + client) and deployment" — combined into one pass by decision (2026-12-27).
+- Done 2026-12-28: docs/quickstart.md, docs/architecture.md, docs/setup.md, docs/deployment.md; README trimmed to front door + links. Facts verified against source (flags, ports, audit event names, unit directives) via code survey; docs deliberately soften the brief's "reverse tunnel" phrasing (mechanically client-dialed yamux with server-side splice) — noted in architecture.md. Known gaps listed honestly in deployment.md (unsigned checksums, no server unit, no per-pin CLI removal). GLOSSARY.md/docs/adr/ don't exist yet; created neither (domain-modeling creates them lazily).
