@@ -30,6 +30,16 @@ so the sweep can lift the whole block into a ticket.
 ## Items
 
 * [ ] 2026-12-28 - Decision made: License rhctl as Apache2.0 and put project on GitHub under epiclabs-cc org.
+* [ ] 2026-12-28 - Security gaps from ticket 18 self-review (docs/security-review.md §Backlog items, each with why):
+  1. Web UI origin protection (Host/Origin check on POST routes) — drive-by approval + DNS-rebinding reads possible against 127.0.0.1:7780.
+  2. Connection deadlines on server — deadline-free conns let unauthenticated peers hold goroutines/sockets forever.
+  3. Agent auth rate limiting — unlimited online bcrypt brute force against :7781.
+  4. Audit deny + auth-unavailable events — consent outcomes and auth failures are unaudited.
+  5. Pending-request cap — server can flood client UI with unbounded agent_req entries.
+  6. Pin-management CLI exposing Pins.Forget — rotation currently requires file deletion.
+  7. -token ps exposure — document; optionally 0600 token file.
+  8. Agent trust model — no agent binary in-tree; agent TLS verification undefined.
+  9. govulncheck in CI — cheap check on the 5-dep surface.
 * [x] 2026-12-27 - Need to be able to know the version of the binaries, like --version (or similar) flag. → ticket 15
 * [x] 2026-12-27 - Option to install the client using a simple 'curl ... | bash' command. → ticket 16 (hosting: GitHub releases)
 * [x] 2026-12-27 - Quickstart guide for end-users (client). → ticket 17 (combined docs pass)

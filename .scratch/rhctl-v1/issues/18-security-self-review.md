@@ -14,13 +14,14 @@ Output format: threat → current mechanism → verdict (covered / partial / gap
 
 **Blocked by:** —
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] Review doc exists with the seed threat list walked (extend as found).
-- [ ] Each threat has a verdict and a pointer to the enforcing code/test.
-- [ ] Every gap found becomes a backlog bullet with a one-line why.
-- [ ] No fix implemented inside this ticket — findings only (keeps the review honest and separate from remediation).
+- [x] Review doc exists with the seed threat list walked (extend as found).
+- [x] Each threat has a verdict and a pointer to the enforcing code/test.
+- [x] Every gap found becomes a backlog bullet with a one-line why.
+- [x] No fix implemented inside this ticket — findings only (keeps the review honest and separate from remediation).
 
 ## Comments
 
 - From backlog 2026-12-27: "Full security review of the app." Shape decision: self-review vs threat model first; automated tooling (govulncheck/fuzzing) may follow as its own ticket if gaps suggest it.
+- Done 2026-12-28 (docs/security-review.md @ 14149f4): seed list extended with web-UI origin/CSRF, connection deadlines, request flooding, agent TLS trust. Verdicts: 3 covered, 5 partial (details in doc); 9 gaps → backlog items 1-9, ordered with web-UI origin protection first. Not backlogged: Accept-not-bound-to-request (theoretical) and newline-drain CPU drain (negligible) — rationale in doc.

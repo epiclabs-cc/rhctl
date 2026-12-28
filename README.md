@@ -24,6 +24,7 @@ per-session click from its owner, and access can be severed at any instant.
 | [Setup](docs/setup.md) | full reference: server ops, client flags, systemd service |
 | [Architecture](docs/architecture.md) | contributors and security-minded readers: how the pieces fit |
 | [Deployment & hardening](docs/deployment.md) | operators: firewall posture, sandboxing, cert/pin rotation, audit review |
+| [Security self-review](docs/security-review.md) | threat model walk: verdicts per threat, gaps tracked in backlog |
 | [Project brief](docs/project-brief.md) | intent, roles, settled design decisions |
 
 ## Building
