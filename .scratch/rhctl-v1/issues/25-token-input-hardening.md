@@ -1,0 +1,25 @@
+# 25: Token input hardening (-token ps exposure)
+
+**What to build:** a manual-run client no longer puts the enrollment token in
+argv where `ps` shows it. Add a `-tokenfile PATH` flag (0600 file, error if
+group/world-readable) and accept the token on stdin when `-token -` is given;
+precedence: `-token` arg > `-tokenfile` > stdin dash > `RHCTL_TOKEN` env.
+Document that `-token` remains available but is ps-visible, and update
+quickstart/setup examples to prefer env or tokenfile.
+
+**Design stance:** keep `-token` working (scripts depend on it); this is an
+additive hardening, not a deprecation. Validation should refuse world-
+readable tokenfiles loudly rather than silently accept.
+
+**Blocked by:** —
+
+**Status:** ready-for-agent
+
+- [ ] `-tokenfile` reads a 0600 token file; overly-open file is a loud error.
+- [ ] `-token -` reads one line from stdin.
+- [ ] Precedence order implemented and tested.
+- [ ] Docs updated (quickstart, setup, security-review gap note closed).
+
+## Comments
+
+- From security-review.md gap 7. Finding at docs/security-review.md §2.
