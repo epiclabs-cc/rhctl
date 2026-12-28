@@ -1,0 +1,38 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the release and upload assets (least privilege: this job only)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      # build.sh is the single source of truth for flags, ldflags, and the
+      # version stamp: on a tag checkout, `git describe` yields the tag
+      # itself, so binaries report the released version.
+      - name: build release assets
+        run: ./build.sh
+      - name: stage install.sh under its release name
+        run: cp scripts/install.sh dist/install.sh
+      - name: create release and upload assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" --verify-tag --generate-notes \
+            dist/rhctl-client-linux-amd64 \
+            dist/rhctl-client-linux-arm64 \
+            dist/rhctl-server-linux-amd64 \
+            dist/rhctl-server-linux-arm64 \
+            dist/SHA256SUMS \
+            dist/install.sh
