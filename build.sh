@@ -6,12 +6,14 @@ set -e
 cd "$(dirname "$0")"
 export CGO_ENABLED=0
 mkdir -p dist
+# Stamp the version into both binaries; "dev" when git info is unavailable.
+version=$(git describe --tags --always --dirty 2>/dev/null || echo dev)
 for GOOS_ARCH in linux/amd64 linux/arm64; do
 	GOOS=${GOOS_ARCH%/*}
 	GOARCH=${GOOS_ARCH#*/}
-	go build -trimpath -ldflags="-s -w" \
+	go build -trimpath -ldflags="-s -w -X main.version=$version" \
 		-o dist/rhctl-server-$GOOS-$GOARCH ./cmd/rhctl-server
-	go build -trimpath -ldflags="-s -w" \
+	go build -trimpath -ldflags="-s -w -X main.version=$version" \
 		-o dist/rhctl-client-$GOOS-$GOARCH ./cmd/rhctl-client
 	echo "built dist/rhctl-server-$GOOS-$GOARCH dist/rhctl-client-$GOOS-$GOARCH"
 done

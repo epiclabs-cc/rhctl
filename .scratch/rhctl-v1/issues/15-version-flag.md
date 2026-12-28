@@ -4,11 +4,20 @@
 
 **Blocked by:** —
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] `-version` flag on both binaries prints the stamped version and exits.
-- [ ] build.sh stamps it from git (falls back to "dev" when git info is absent).
-- [ ] Untagged/dev builds still print something truthful (not empty).
+- [x] `-version` flag on both binaries prints the stamped version and exits.
+- [x] build.sh stamps it from git (falls back to "dev" when git info is absent).
+- [x] Untagged/dev builds still print something truthful (not empty).
+
+## Notes
+
+- Both spellings accepted (`-version` and `--version`); output is one
+  line: `rhctl-client <ver>` / `rhctl-server <ver>`.
+- Server handles it before admin-subcommand dispatch so
+  `rhctl-server -version` doesn't fall into adminMain's usage error.
+- Verified: build.sh output reports `07b689e-dirty`; bare `go run`
+  (unstamped) reports `dev`.
 
 ## Comments
 

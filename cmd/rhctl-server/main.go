@@ -17,8 +17,17 @@ import (
 	"rhctl/internal/transport"
 )
 
+// version is stamped at build time (-X main.version=…) by build.sh; unset
+// builds report "dev".
+var version = "dev"
+
 func main() {
 	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "-version", "--version":
+			fmt.Println("rhctl-server " + version)
+			return
+		}
 		if err := adminMain(os.Args[1:]); err != nil {
 			fmt.Fprintln(os.Stderr, "error:", err)
 			os.Exit(1)

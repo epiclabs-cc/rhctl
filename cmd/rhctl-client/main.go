@@ -5,6 +5,7 @@ package main
 
 import (
 	"flag"
+	"fmt"
 	"log"
 	"os"
 
@@ -12,7 +13,15 @@ import (
 	"rhctl/internal/transport"
 )
 
+// version is stamped at build time (-X main.version=…) by build.sh; unset
+// builds report "dev".
+var version = "dev"
+
 func main() {
+	if len(os.Args) == 2 && (os.Args[1] == "-version" || os.Args[1] == "--version") {
+		fmt.Println("rhctl-client " + version)
+		return
+	}
 	addr := flag.String("addr", "127.0.0.1:7780", "localhost address for the web UI")
 	server := flag.String("server", "", "rhctl server address (host:port)")
 	token := flag.String("token", "", "enrollment token issued by the server (or set RHCTL_TOKEN)")
