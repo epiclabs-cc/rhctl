@@ -162,8 +162,11 @@ in CI; revisit vendoring)*
    (0600-enforced) and `-token -` (stdin); precedence
    `-token` > `-tokenfile` > stdin > `RHCTL_TOKEN`.
 8. **Agent trust model** — no agent binary in-tree; define agent-side TLS
-   verification before shipping agent tooling.
-9. **govulncheck in CI** — cheap continuous check on the 5-dep surface.
+   verification before shipping agent tooling. *(ticket 26, human decision)*
+9. **govulncheck in CI** — DONE by ticket 27: `scripts/vulncheck.sh`
+   (toolchain-aware); go.mod bumped to go 1.26.12, which also cleared 23
+   reachable stdlib findings. Baseline: **No vulnerabilities found**;
+   CI workflow file waits for the repo landing (ticket 28).
 
 ## Method note
 

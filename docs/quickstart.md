@@ -8,7 +8,7 @@ You need: an enrollment token from your operator (looks like `rh-…`, about
 One line (inspect first if you prefer: `curl -fsSLO URL/install.sh && sh install.sh`):
 
 ```sh
-curl -fsSL https://github.com/OWNER/rhctl/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/epiclabs-cc/rhctl/releases/latest/download/install.sh | sh
 ```
 
 This detects your architecture (amd64/arm64), verifies the download against

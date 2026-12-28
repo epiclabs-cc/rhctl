@@ -38,7 +38,7 @@ Binaries are fully static (CGO off, pure-Go SQLite).
 ## Install (machine owner)
 
 ```sh
-curl -fsSL https://github.com/OWNER/rhctl/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/epiclabs-cc/rhctl/releases/latest/download/install.sh | sh
 ```
 
 Verifies against the published SHA256SUMS; installs to `/usr/local/bin`
@@ -55,3 +55,8 @@ your operator.
 - Sessions are per-request, per-approved; no standing remote access outside
   explicit service mode (see [setup.md](docs/setup.md)).
 - Audit log: connects, consents, sessions, severs, admin actions.
+
+## Status & license
+
+v1.x is in active development. Apache-2.0 licensed — see
+[LICENSE](LICENSE).

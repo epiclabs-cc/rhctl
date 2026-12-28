@@ -20,7 +20,7 @@
 # leaves nothing half-installed.
 set -eu
 
-RHCTL_BASE_URL="${RHCTL_BASE_URL:-https://example.invalid/rhctl/releases}"
+RHCTL_BASE_URL="${RHCTL_BASE_URL:-https://github.com/epiclabs-cc/rhctl/releases/download}"
 RHCTL_VERSION="${RHCTL_VERSION:-latest}"
 RHCTL_INSTALL_TO="${RHCTL_INSTALL_TO:-}"
 
@@ -54,7 +54,7 @@ case $RHCTL_VERSION in
 		tag=$(curl -fsSLI -o /dev/null \
 			-H "Accept: application/vnd.github+json" \
 			-w '%{url_effective}\n' \
-			"https://github.com/OWNER/rhctl/releases/latest" |
+			"https://github.com/epiclabs-cc/rhctl/releases/latest" |
 			sed 's#.*/tag/##' | grep .) ||
 			die "could not determine latest release (check network or set RHCTL_VERSION)"
 		;;
