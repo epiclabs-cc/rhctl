@@ -167,7 +167,7 @@ in CI; revisit vendoring)*
 9. **govulncheck in CI** — DONE by ticket 27: `scripts/vulncheck.sh`
    (toolchain-aware); go.mod bumped to go 1.26.12, which also cleared 23
    reachable stdlib findings. Baseline: **No vulnerabilities found**;
-   CI workflow file waits for the repo landing (ticket 28).
+   full CI workflow now tracked as ticket 30.
 
 ## Method note
 
