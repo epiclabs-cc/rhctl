@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 )
 
 // NewToken creates a fresh enrollment token; the returned hash is what the
@@ -18,9 +19,16 @@ func NewToken() (token string, hash []byte, err error) {
 	return token, Hash(token), nil
 }
 
-// Hash derives the stored form of a token. Comparison is constant-time over
-// the digest (see Verify).
+// Hash derives the stored form of a token. Comparison against the stored
+// digest happens over the raw bytes (LookupToken matches on equality of
+// the sha256 digest).
 func Hash(token string) []byte {
 	sum := sha256.Sum256([]byte(token))
 	return sum[:]
+}
+
+// HashHex is the hex form of Hash — what a token looks like when rendered
+// from storage for inspection.
+func HashHex(token string) string {
+	return hex.EncodeToString(Hash(token))
 }

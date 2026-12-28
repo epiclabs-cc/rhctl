@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"rhctl/internal/admin"
+	"rhctl/internal/enroll"
 	"rhctl/internal/harness"
 	"rhctl/internal/protocol"
 	"rhctl/internal/store"
@@ -48,7 +49,7 @@ func TestTokenIssuePrintsOnce(t *testing.T) {
 	if len(rows) != 1 {
 		t.Fatalf("want 1 client row, got %d", len(rows))
 	}
-	if rows[0].TokenHex != store.HashHex(token) {
+	if rows[0].TokenHex != enroll.HashHex(token) {
 		t.Fatal("stored hash does not match issued token")
 	}
 

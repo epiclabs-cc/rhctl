@@ -4,11 +4,22 @@
 
 **Blocked by:** —
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] HashHex no longer exists in internal/store (production surface).
-- [ ] Both test call sites compare equivalently (tests still assert hash-of-plaintext equals stored row).
-- [ ] go build/vet/test green.
+- [x] HashHex no longer exists in internal/store (production surface).
+- [x] Both test call sites compare equivalently (tests still assert hash-of-plaintext equals stored row).
+- [x] go build/vet/test green.
+
+## Notes
+
+- Chosen relocation: `enroll.HashHex` (next to `enroll.Hash`, the
+  production function it renders) rather than inlining or export_test —
+  the concept belongs to the token package, and a hex render is plausibly
+  useful to admin output later. Store loses its crypto/sha256 import.
+- Also fixed a stale doc comment on enroll.Hash that referenced a
+  nonexistent Verify function.
+- Minor deviance from the ticket text: the call sites now compare via
+  enroll.HashHex instead of inlining — equivalent assertion strength.
 
 ## Comments
 

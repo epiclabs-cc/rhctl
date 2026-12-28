@@ -3,7 +3,6 @@
 package store
 
 import (
-	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"time"
@@ -186,12 +185,6 @@ func (s *Store) AllClientsRaw() ([]RawClientRow, error) {
 		out = append(out, r)
 	}
 	return out, rows.Err()
-}
-
-// HashHex is the hex SHA-256 of a token, the expected stored form.
-func HashHex(token string) string {
-	sum := sha256.Sum256([]byte(token))
-	return hex.EncodeToString(sum[:])
 }
 
 // RawAgentRow is an observed agent row used by tests to verify what is

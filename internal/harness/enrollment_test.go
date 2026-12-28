@@ -4,9 +4,9 @@ import (
 	"testing"
 	"time"
 
+	"rhctl/internal/enroll"
 	"rhctl/internal/harness"
 	"rhctl/internal/protocol"
-	"rhctl/internal/store"
 )
 
 // Ticket 01: a client presenting a valid enrollment token is accepted
@@ -149,7 +149,7 @@ func TestTokensStoredHashedOnly(t *testing.T) {
 		t.Fatalf("stored token equals plaintext")
 	}
 	// Cross-check the stored hash is the SHA-256 of the token.
-	if got := store.HashHex(token); got != row.TokenHex {
-		t.Fatalf("stored hash mismatch: want %s got %s", store.HashHex(token), row.TokenHex)
+	if got := enroll.HashHex(token); got != row.TokenHex {
+		t.Fatalf("stored hash mismatch: want %s got %s", got, row.TokenHex)
 	}
 }
