@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -84,6 +85,16 @@ func (s *Server) Enroll() string {
 	return token
 }
 
+// lookupAgentOrDefault wraps store.LookupAgent, honoring the fault switch.
+// Installed as the server's agent-lookup strategy so tests can inject the
+// auth-unavailable path without reaching into the store.
+func lookupAgentOrDefault(st *store.Store, name string) (store.Agent, bool, error) {
+	if breakLookupAgents.Load() {
+		return store.Agent{}, false, errors.New("injected lookup failure")
+	}
+	return st.LookupAgent(name)
+}
+
 // AddAgent creates an agent account with a bcrypt-hashed secret.
 func (s *Server) AddAgent(name, secret string) error {
 	h, err := bcrypt.GenerateFromPassword([]byte(secret), bcrypt.DefaultCost)
@@ -92,6 +103,19 @@ func (s *Server) AddAgent(name, secret string) error {
 	}
 	return s.DB.CreateAgent(name, h)
 }
+
+// BreakAgents forces st.LookupAgent to fail (fault injection for the
+// auth-unavailable audit path); FixAgents restores normal behavior.
+func (s *Server) BreakAgents() {
+	breakLookupAgents.Store(true)
+	server.LookupAgent = lookupAgentOrDefault
+}
+func (s *Server) FixAgents() {
+	breakLookupAgents.Store(false)
+	server.LookupAgent = nil // restore default (direct store call)
+}
+
+var breakLookupAgents atomic.Bool
 
 // StartServerWithDB boots a server handler over an existing store (the
 // caller owns its lifecycle) with an ephemeral TLS listener.

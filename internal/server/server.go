@@ -99,6 +99,20 @@ func pingBudget() time.Duration {
 	return PingBudget
 }
 
+// LookupAgent is the strategy the server uses to resolve agent names;
+// nil means the direct store lookup. Tests swap it to inject store
+// failures (auth-unavailable path).
+var LookupAgent func(st *store.Store, name string) (store.Agent, bool, error)
+
+// lookupAgent resolves an agent via the swappable strategy, defaulting
+// to the store's direct lookup when no override is installed.
+func lookupAgent(st *store.Store, name string) (store.Agent, bool, error) {
+	if LookupAgent != nil {
+		return LookupAgent(st, name)
+	}
+	return st.LookupAgent(name)
+}
+
 // SetDeadlines overrides both deadlines (tests only; zero restores defaults).
 func SetDeadlines(authGrace, pingBudget time.Duration) {
 	testAuthGrace, testPingBudget = authGrace, pingBudget
@@ -154,6 +168,7 @@ func handleClient(peers *Peers, st *store.Store, sess *yamux.Session, ctrl net.C
 	if !peers.Reg.addClient(client.ID, ctrl, sess) {
 		log.Printf("duplicate client connection: id=%d; refusing", client.ID)
 		replyOk(ctrl, protocol.Msg{Type: protocol.TypeReject, Reason: "client already connected"})
+		st.Audit("duplicate_connect", client.ID, msg.Host+"/"+msg.User)
 		sess.Close()
 		return
 	}
@@ -199,10 +214,11 @@ func handleAgent(peers *Peers, st *store.Store, sess *yamux.Session, ctrl net.Co
 		sess.Close()
 		return
 	}
-	agent, ok, err := st.LookupAgent(msg.AgentID)
+	agent, ok, err := lookupAgent(st, msg.AgentID)
 	if err != nil {
 		log.Printf("agent auth error: %v", err)
 		replyOk(ctrl, protocol.Msg{Type: protocol.TypeReject, Reason: "authentication unavailable"})
+		st.Audit("auth_unavailable", 0, msg.AgentID+": "+err.Error())
 		sess.Close()
 		return
 	}

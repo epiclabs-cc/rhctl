@@ -13,13 +13,14 @@ decide in implementation and record the choice in the ticket).
 
 **Blocked by:** —
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] Client deny produces an audit event tying session id, agent, and decision.
-- [ ] Authentication-unavailable path produces an audited error event.
-- [ ] Duplicate-connection and expired-session-answer paths audited.
-- [ ] Harness tests assert the new events fire in each scenario.
+- [x] Client deny produces an audit event tying session id, agent, and decision.
+- [x] Authentication-unavailable path produces an audited error event.
+- [x] Duplicate-connection and expired-session-answer paths audited.
+- [x] Harness tests assert the new events fire in each scenario.
 
 ## Comments
 
 - From security-review.md gap 4. Finding at docs/security-review.md §5.
+- Done 2026-12-28: decision recorded — deny is its OWN event (`deny`, detail agent=… session=… reason=…), not an outcome field on agent_request: consent outcomes deserve first-class rows, and one agent_request can precede multiple answers after re-requests. New events: `deny`, `stale_answer` (unknown/consumed session id), `duplicate_connect`, `auth_unavailable` (detail carries agent name + store error). Tests in internal/harness/audit_test.go via RecentAudit; harness gained BreakAgents/FixAgents fault injection backed by server.LookupAgent strategy var (nil = direct store lookup). Audit vocabulary updated in docs/architecture.md §Audit.

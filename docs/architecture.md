@@ -71,9 +71,11 @@ created with `agent add <name>`, secret shown once, bcrypt-hashed.
 
 ## Audit
 
-Everything brokered is audit-logged in the server's SQLite (WAL) database:
+All brokered activity is audit-logged in the server's SQLite (WAL) database:
 `token_issue`, `token_revoke`, `agent_add` (admin actions); `connect`,
-`reject`, `disconnect`, `agent_connect`, `agent_reject`, `agent_disconnect`,
-`agent_request`, `agent_open`, and `session_end` with reason
+`reject`, `disconnect`, `duplicate_connect`, `agent_connect`, `agent_reject`,
+`agent_disconnect`, `auth_unavailable`, `agent_request`, `deny` (a consent
+outcome — agent and session recorded), `stale_answer` (answer for an unknown
+or consumed session), `agent_open`, and `session_end` with reason
 `client_severed | agent_left | shell_exit | incomplete`. Heartbeat pings are
 deliberately not audited.

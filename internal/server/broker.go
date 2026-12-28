@@ -215,6 +215,7 @@ func deliverAnswer(peers *Peers, st *store.Store, clientID int64, msg protocol.M
 	agentCtrl := peers.Pend.take(msg.Session)
 	if agentCtrl == nil {
 		log.Printf("answer for unknown session %s; dropping", msg.Session)
+		st.Audit("stale_answer", clientID, "session="+msg.Session)
 		return
 	}
 	if msg.Type != protocol.TypeAccept {
@@ -224,6 +225,15 @@ func deliverAnswer(peers *Peers, st *store.Store, clientID int64, msg protocol.M
 		}
 		if !replyOk(agentCtrl, answer) {
 			log.Printf("agent gone before answer for session %s", msg.Session)
+		}
+		if msg.Type == protocol.TypeDeny {
+			// Deny is a consent outcome — exactly what the audit trail exists
+			// to show. Reason rides along when the client supplied one.
+			detail := "agent=" + agentNameOf(peers, agentCtrl) + " session=" + msg.Session
+			if msg.Reason != "" {
+				detail += " reason=" + msg.Reason
+			}
+			st.Audit("deny", clientID, detail)
 		}
 		log.Printf("delivered %v for session %s", msg.Type, msg.Session)
 		return

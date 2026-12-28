@@ -48,5 +48,6 @@ so the sweep can lift the whole block into a ticket.
 
 ## Questions
 
+* [ ] 2026-12-28 - Are commands issued by an agent on a remote available to the remote/client owner through a log (similar to .bash_history) or did we skip that for v1?
 * [x] 2026-12-27 - I get the concept of TOFU certificate pinning, but what does "TOFU" stand for? → answered: Trust On First Use.
 * [x] 2026-12-27 - Is there a less interactive mode we can use for writing to files? Or some way to streamline and speed up the general developmnet process? → answered: about Lumo's own workflow, not rhctl; raise specifics in-session, no ticket.
