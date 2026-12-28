@@ -13,13 +13,14 @@ readable tokenfiles loudly rather than silently accept.
 
 **Blocked by:** —
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] `-tokenfile` reads a 0600 token file; overly-open file is a loud error.
-- [ ] `-token -` reads one line from stdin.
-- [ ] Precedence order implemented and tested.
-- [ ] Docs updated (quickstart, setup, security-review gap note closed).
+- [x] `-tokenfile` reads a 0600 token file; overly-open file is a loud error.
+- [x] `-token -` reads one line from stdin.
+- [x] Precedence order implemented and tested.
+- [x] Docs updated (quickstart, setup, security-review gap note closed).
 
 ## Comments
 
 - From security-review.md gap 7. Finding at docs/security-review.md §2.
+- Done 2026-12-28 (cmd/rhctl-client/token.go): resolveToken implements precedence -token > -tokenfile > stdin-dash > RHCTL_TOKEN. tokenfile rejected unless owner-only (perm&0077==0) — loud error, no silent accept; empty file also rejected. `-token -` reads one line from stdin (4KiB cap). main wires it; setup.md table + precedence note added; security-review gap 7 marked closed. -token remains supported (scripts depend on it) — additive hardening per design stance.

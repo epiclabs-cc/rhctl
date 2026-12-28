@@ -35,10 +35,15 @@ start — clients re-pin after each restart (see [deployment.md](deployment.md))
 RHCTL_TOKEN='rh-…' rhctl-client -server SERVER:7781
 ```
 
+Precedence: `-token` arg > `-tokenfile` > `-token -` (stdin) > `RHCTL_TOKEN`.
+Prefer `-tokenfile` or the env var over an argv `-token`: anything on the
+command line is visible to `ps`. The tokenfile is rejected unless mode 0600.
+
 | Flag                     | Default            | Meaning |
 |--------------------------|--------------------|---------|
 | `-server`                | *(required)*       | server address `host:7781` |
-| `-token`                 | env `RHCTL_TOKEN`  | enrollment token (`rh-…`) |
+| `-token`                 | env `RHCTL_TOKEN`  | enrollment token (`rh-…`); `-token -` reads one line from stdin. Note: argv values are ps-visible |
+| `-tokenfile`             | *(none)*           | file holding the token, **mode 0600 required** — the ps-safe alternative |
 | `-addr`                  | `127.0.0.1:7780`   | localhost web UI listen address |
 | `-mode`                  | `web`              | `web` or `tui` |
 | `-pinfile`               | `$RHCTL_HOME/pins.json`, else `~/.config/rhctl/pins.json` | TOFU pin store |

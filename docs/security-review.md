@@ -158,7 +158,9 @@ in CI; revisit vendoring)*
    flood the UI.
 6. **Pin-management CLI** — expose `Pins.Forget` (e.g. `rhctl-client -forget-pin ADDR`);
    rotation today requires file deletion.
-7. **`-token` ps exposure** — document; optionally support a 0600 token file.
+7. **`-token` ps exposure** — CLOSED by ticket 25: `-tokenfile PATH`
+   (0600-enforced) and `-token -` (stdin); precedence
+   `-token` > `-tokenfile` > stdin > `RHCTL_TOKEN`.
 8. **Agent trust model** — no agent binary in-tree; define agent-side TLS
    verification before shipping agent tooling.
 9. **govulncheck in CI** — cheap continuous check on the 5-dep surface.

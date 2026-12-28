@@ -46,24 +46,26 @@ func main() {
 	}
 	addr := flag.String("addr", "127.0.0.1:7780", "localhost address for the web UI")
 	server := flag.String("server", "", "rhctl server address (host:port)")
-	token := flag.String("token", "", "enrollment token issued by the server (or set RHCTL_TOKEN)")
+	token := flag.String("token", "", "enrollment token issued by the server (or set RHCTL_TOKEN; -token - reads stdin; -tokenfile avoids ps exposure)")
+	tokenfile := flag.String("tokenfile", "", "file containing the enrollment token (must be mode 0600)")
 	insecure := flag.Bool("insecure-skip-verify", false, "skip TLS verification of the server certificate (bootstrap only)")
 	pinfile := flag.String("pinfile", transport.DefaultPinPath(), "TOFU pin store; pinning enabled by default, -no-pins disables")
 	nopins := flag.Bool("no-pins", false, "disable TOFU certificate pinning (not recommended)")
 	mode := flag.String("mode", "web", "UI mode: web (localhost browser) or tui (terminal)")
 	flag.Parse()
 
-	if *token == "" {
-		*token = os.Getenv("RHCTL_TOKEN")
+	tok, terr := resolveToken(*token, *tokenfile, *token == "-", os.Stdin)
+	if terr != nil {
+		log.Fatal(terr)
 	}
 	switch {
 	case *server == "":
 		log.Fatal("-server is required")
-	case *token == "":
-		log.Fatal("-token or RHCTL_TOKEN is required")
+	case tok == "":
+		log.Fatal("-token, -tokenfile, -token -, or RHCTL_TOKEN is required")
 	}
 
-	ui := hostctl.New(*server, *token, *insecure)
+	ui := hostctl.New(*server, tok, *insecure)
 	if !*nopins {
 		pins, err := transport.LoadPins(*pinfile)
 		if err != nil {
