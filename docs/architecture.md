@@ -41,7 +41,7 @@ Owned by `internal/hostctl.State`; both UIs are views over it.
 - **pending request** — server relays an agent request; client UI surfaces it.
 - **approved** — client sends `TypeAccept` and *it* opens the shell stream and
   runs an interactive PTY (`shell.Run`). Approval must happen within the
-  server's 10-second splice window.
+  server's 10-second splice window (`internal/server/broker.go`).
 - **denied** — `TypeDeny`, no stream opened.
 - **severed** — `Disconnect()` tears down the entire yamux session
   immediately; the server audits `session_end reason=client_severed`.
@@ -63,7 +63,8 @@ pin file on clients you manage". TLS minimum version is 1.2 on all links.
 
 ## Identity and enrollment
 
-Enrollment tokens are `rh-` + base64url(32 random bytes), issued by
+Enrollment tokens are `rh-` + base64url(32 random bytes) (43 base64 chars,
+so ~46 characters total), issued by
 `rhctl-server token issue`, shown once, stored server-side as SHA-256 hashes.
 Revocation (`token revoke`) closes future enrollment. Agent accounts are
 created with `agent add <name>`, secret shown once, bcrypt-hashed.

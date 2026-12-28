@@ -1,7 +1,7 @@
 # Quickstart (machine owner)
 
-You need: an enrollment token from your operator (looks like `rh-…`, ~43
-characters) and the address of their rhctl server (`SERVER:7781`).
+You need: an enrollment token from your operator (looks like `rh-…`, about
+46 characters total) and the address of their rhctl server (`SERVER:7781`).
 
 ## 1. Install the client
 

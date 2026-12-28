@@ -51,5 +51,6 @@ your operator.
   pinning** on by default; the pin check survives `-insecure-skip-verify`.
   Details and rotation: [deployment.md](docs/deployment.md).
 - Enrollment tokens and agent secrets are shown once, stored hashed.
-- Sessions are per-request, per-approved; no standing remote access.
+- Sessions are per-request, per-approved; no standing remote access outside
+  explicit service mode (see [setup.md](docs/setup.md)).
 - Audit log: connects, consents, sessions, severs, admin actions.

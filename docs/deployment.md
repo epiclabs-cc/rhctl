@@ -42,7 +42,8 @@ so ship your ExecStart/Environment without touching the hardening lines.
 - Enrollment tokens and agent secrets print once at creation; rotate by
   issuing a replacement and revoking the old one (`token revoke`).
 - Back up the server's `rhctl.db` (contains only hashes, not secrets) — see
-  [setup.md](setup.md#server).
+  [setup.md](setup.md#server). A plain copy of a live WAL database can be a
+  torn snapshot; stop the server first when consistency matters.
 
 ## Audit review
 
