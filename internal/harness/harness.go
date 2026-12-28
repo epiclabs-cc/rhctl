@@ -249,6 +249,17 @@ func (c *ClientConn) Ping() {
 	c.send(protocol.Msg{Type: protocol.TypePing})
 }
 
+// PingErr sends a heartbeat and reports whether the write succeeded. A
+// reaped session's stream errors — the observability seam for liveness tests.
+func (c *ClientConn) PingErr() error {
+	line, err := protocol.Msg{Type: protocol.TypePing}.Encode()
+	if err != nil {
+		return err
+	}
+	_, werr := c.Ctrl.Write(append(line, '\n'))
+	return werr
+}
+
 // OpenStream opens a new yamux stream on the connection (the per-session
 // data channel used for shell traffic).
 func (c *ClientConn) OpenStream() net.Conn {

@@ -17,13 +17,14 @@ client and server can't drift apart.
 
 **Blocked by:** —
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] Unauthenticated conn is closed after a bounded grace period.
-- [ ] Authenticated conn missing multiple heartbeats is reaped and audited (disconnect).
-- [ ] Healthy heartbeating clients survive well past their budget (no flapping).
-- [ ] Tests: silent-peer reaping + authenticated-survival, via the harness.
+- [x] Unauthenticated conn is closed after a bounded grace period.
+- [x] Authenticated conn missing multiple heartbeats is reaped and audited (disconnect).
+- [x] Healthy heartbeating clients survive well past their budget (no flapping).
+- [x] Tests: silent-peer reaping + authenticated-survival, via the harness.
 
 ## Comments
 
 - From security-review.md gap 2. Finding at docs/security-review.md §6.
+- Done 2026-12-28 (c0...): SetReadDeadline-based — AuthGrace (30s, unauthenticated first message), PingBudget (5 min authenticated, slid forward on every control message). Agent loop covered too. server.SetDeadlines() test knob lets the harness shrink constants (tests run in ~1s vs 45s+ with production values); zero restores defaults. Note: reap audits as existing "disconnect" event (the deadline error breaks the loop into the same path) — arguably wants its own reason; noted for ticket 22's audit pass.

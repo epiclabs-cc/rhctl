@@ -11,6 +11,7 @@ import (
 	"rhctl/internal/harness"
 	"rhctl/internal/hostctl"
 	"rhctl/internal/protocol"
+	"rhctl/internal/store"
 )
 
 // waitForOnlineRow polls until exactly one client is online and returns
@@ -55,6 +56,49 @@ func waitForDisconnected(t *testing.T, s *hostctl.State) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+// waitForReply polls until the control stream yields a message of the
+// wanted type (used where the reply may race the request).
+func waitForReply(t *testing.T, c *harness.ClientConn, want protocol.MsgType) {
+	t.Helper()
+	for i := 0; i < 100; i++ {
+		if msg := c.ReadMsg(); msg.Type == want {
+			return
+		}
+	}
+	t.Fatalf("never received %v", want)
+}
+
+// waitForSeen polls until the (single) online client's last_seen advances.
+func waitForSeen(t *testing.T, srv *harness.Server) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		rows := online(t, srv)
+		if len(rows) == 0 {
+			t.Fatal("no online client to refresh")
+		}
+		if time.Since(rows[0].LastSeen) < time.Minute && rows[0].LastSeen.After(connectAt) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("last_seen never refreshed")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+var connectAt = time.Now()
+
+// online returns the online-client rows for assertions.
+func online(t *testing.T, srv *harness.Server) []store.Client {
+	t.Helper()
+	rows, err := srv.DB.OnlineClients()
+	if err != nil {
+		t.Fatalf("online clients: %v", err)
+	}
+	return rows
 }
 
 // TestHeartbeatRefreshesLastSeen: connect through the hostctl core with a

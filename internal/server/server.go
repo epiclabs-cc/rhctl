@@ -66,6 +66,44 @@ func NewPeers() *Peers {
 	return &Peers{Reg: newRegistry(), Pend: newPendingSessions()}
 }
 
+// AuthGrace bounds how long a freshly accepted session may sit without
+// sending its first message (Hello or AgentAuth). Keeps an unauthenticated
+// peer from holding a goroutine + socket forever.
+const AuthGrace = 30 * time.Second
+
+// PingBudget bounds how long an authenticated client may stay silent. The
+// client heartbeats every 30s (defaultHeartbeat); the budget spans several
+// intervals so jitter and short stalls never evict a healthy client.
+const PingBudget = 5 * time.Minute
+
+// Testing knobs: tests shorten the deadlines without changing behavior.
+// Zero means "use the production constants".
+var (
+	testAuthGrace  time.Duration
+	testPingBudget time.Duration
+)
+
+// authGrace reports the effective auth-grace duration.
+func authGrace() time.Duration {
+	if testAuthGrace != 0 {
+		return testAuthGrace
+	}
+	return AuthGrace
+}
+
+// pingBudget reports the effective ping-budget duration.
+func pingBudget() time.Duration {
+	if testPingBudget != 0 {
+		return testPingBudget
+	}
+	return PingBudget
+}
+
+// SetDeadlines overrides both deadlines (tests only; zero restores defaults).
+func SetDeadlines(authGrace, pingBudget time.Duration) {
+	testAuthGrace, testPingBudget = authGrace, pingBudget
+}
+
 // Handler processes one incoming connection. Its first control message
 // decides the peer kind: a Hello (client with enrollment token) or an
 // AgentAuth (support agent with credentials). Agent approval of sessions
@@ -76,6 +114,7 @@ func Handler(peers *Peers, st *store.Store, sess *yamux.Session) {
 		sess.Close()
 		return
 	}
+	_ = ctrl.SetDeadline(time.Now().Add(authGrace()))
 	conn := protocol.NewConn(ctrl)
 	first, err := conn.Next()
 	if err != nil {
@@ -120,6 +159,11 @@ func handleClient(peers *Peers, st *store.Store, sess *yamux.Session, ctrl net.C
 	}
 	defer peers.Reg.removeClient(client.ID, ctrl)
 
+	// Authenticated: relax the auth grace to the ping budget. The client
+	// heartbeats every defaultHeartbeat; a conn silent for a full budget
+	// is dead (NAT gone, host asleep, hostile socket) and must be reaped.
+	_ = ctrl.SetDeadline(time.Now().Add(pingBudget()))
+
 	// Control loop: answer agent-request messages and wait until the
 	// client disconnects.
 	for {
@@ -127,6 +171,8 @@ func handleClient(peers *Peers, st *store.Store, sess *yamux.Session, ctrl net.C
 		if err != nil {
 			break
 		}
+		// Every message proves liveness: slide the reap deadline forward.
+		_ = ctrl.SetDeadline(time.Now().Add(pingBudget()))
 		switch req.Type {
 		case protocol.TypeAccept, protocol.TypeDeny:
 			deliverAnswer(peers, st, client.ID, req)
@@ -178,6 +224,11 @@ func handleAgent(peers *Peers, st *store.Store, sess *yamux.Session, ctrl net.Co
 	}
 	defer peers.Reg.removeAgent(agent.Name, ctrl)
 
+	// Authenticated: relax the auth grace to the ping budget. Agents have
+	// no heartbeat yet, but every control message slides the deadline; the
+	// budget bounds how long a vanished agent holds its goroutine.
+	_ = ctrl.SetDeadline(time.Now().Add(pingBudget()))
+
 	// Authenticated agent control loop: answer list requests and broker
 	// shell requests to the target client's control stream until the agent
 	// disconnects.
@@ -194,6 +245,7 @@ func handleAgent(peers *Peers, st *store.Store, sess *yamux.Session, ctrl net.Co
 		default:
 			log.Printf("agent %s sent unexpected %v; ignoring", agent.Name, req.Type)
 		}
+		_ = ctrl.SetDeadline(time.Now().Add(pingBudget()))
 	}
 	st.Audit("agent_disconnect", agent.ID, agent.Name)
 	sess.Close()
