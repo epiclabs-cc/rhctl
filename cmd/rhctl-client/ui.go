@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net"
 	"net/http"
 	"strings"
 
@@ -33,6 +34,40 @@ func htmlEscape(s string) string {
 		}
 	}
 	return b.String()
+}
+
+// sameOriginGuard returns middleware refusing requests that did not
+// originate in the owner's own browsing context. Two vectors, two checks:
+// a spoofed/rebound Host means the request reached us through a name the
+// user never typed (DNS rebinding) — accept only loopback forms of the
+// host we were told to bind; a cross-site Origin on a POST means a
+// foreign page submitted the form (form posts skip CORS preflight).
+// Requests without an Origin pass: non-browser clients (curl, systemd
+// tooling) legitimately have none, and the Host check already gates them.
+func sameOriginGuard() func(http.Handler) http.Handler {
+	loopback := func(host string) bool {
+		if h, _, err := net.SplitHostPort(host); err == nil {
+			host = h
+		}
+		if host == "localhost" {
+			return true
+		}
+		ip := net.ParseIP(host)
+		return ip != nil && ip.IsLoopback()
+	}
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !loopback(r.Host) {
+				http.Error(w, "refusing non-loopback Host", http.StatusForbidden)
+				return
+			}
+			if o := r.Header.Get("Origin"); o != "" && o != "http://"+r.Host {
+				http.Error(w, "refusing cross-site request", http.StatusForbidden)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
 }
 
 func serveUI(addr string, s *hostctl.State) error {
@@ -89,5 +124,5 @@ func serveUI(addr string, s *hostctl.State) error {
 		}
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 	})
-	return http.ListenAndServe(addr, mux)
+	return http.ListenAndServe(addr, sameOriginGuard()(mux))
 }

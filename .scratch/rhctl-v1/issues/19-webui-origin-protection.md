@@ -14,12 +14,13 @@ no CSRF framework). Loopback-bind alone is not sufficient — that's the point.
 
 **Blocked by:** —
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] GET renders only for loopback Host (rebound hostname rejected).
-- [ ] POSTs rejected (403) when Origin present-and-foreign; accepted from the UI's own origin and non-browser clients (curl, systemd tooling).
-- [ ] Tests cover spoofed Host, foreign Origin, and legitimate same-origin flows.
+- [x] GET renders only for loopback Host (rebound hostname rejected).
+- [x] POSTs rejected (403) when Origin present-and-foreign; accepted from the UI's own origin and non-browser clients (curl, systemd tooling).
+- [x] Tests cover spoofed Host, foreign Origin, and legitimate same-origin flows.
 
 ## Comments
 
 - From security-review.md gap 1 (highest). Finding at docs/security-review.md §3.
+- Done 2026-12-28: sameOriginGuard middleware (stdlib only) wraps the whole mux — Host must resolve to a loopback IP or "localhost" (kills rebinding), and any Origin header not exactly `http://<Host>` is 403 (kills drive-by posts). No-Origin requests still pass (curl/tooling). One subtlety: 403 for scheme-mismatched Origin (https://) too, since only our exact origin is trusted. TestSameOriginGuard covers all 8 cases.
