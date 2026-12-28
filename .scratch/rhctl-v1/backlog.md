@@ -29,13 +29,13 @@ so the sweep can lift the whole block into a ticket.
 
 ## Items
 
-* [ ] 2026-12-27 - Need to be able to know the version of the binaries, like --version (or similar) flag.
-* [ ] 2026-12-27 - Option to install the client using a simple 'curl ... | bash' command.
-* [ ] 2026-12-27 - Quickstart guide for end-users (client).
-* [ ] 2026-12-27 - Docs review, including technical overview of the app, setup docs (server + client) and deployment.
-* [ ] 2026-12-27 - Full security review of the app.
+* [x] 2026-12-27 - Need to be able to know the version of the binaries, like --version (or similar) flag. → ticket 15
+* [x] 2026-12-27 - Option to install the client using a simple 'curl ... | bash' command. → ticket 16 (hosting: GitHub releases)
+* [x] 2026-12-27 - Quickstart guide for end-users (client). → ticket 17 (combined docs pass)
+* [x] 2026-12-27 - Docs review, including technical overview of the app, setup docs (server + client) and deployment. → ticket 17
+* [x] 2026-12-27 - Full security review of the app. → ticket 18 (self-review vs threat model; tooling may follow)
 
 ## Questions
 
-* [ ] 2026-12-27 - I get the concept of TOFU certificate pinning, but what does "TOFU" stand for? 
-* [ ] 2026-12-27 - Is there a less interactive mode we can use for writing to files? Or some way to streamline and speed up the general developmnet process?
+* [x] 2026-12-27 - I get the concept of TOFU certificate pinning, but what does "TOFU" stand for? → answered: Trust On First Use.
+* [x] 2026-12-27 - Is there a less interactive mode we can use for writing to files? Or some way to streamline and speed up the general developmnet process? → answered: about Lumo's own workflow, not rhctl; raise specifics in-session, no ticket.
