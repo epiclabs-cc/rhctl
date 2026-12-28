@@ -116,6 +116,9 @@ func (m model) View() string {
 
 	if reqs := m.state.Pending(); len(reqs) > 0 {
 		b.WriteString("Pending requests (cursor shown with >):")
+		if m.state.Overflow() {
+			b.WriteString("\n!! request overflow: some earlier requests were elided !!")
+		}
 		for i, p := range reqs {
 			cursor := " "
 			if i == m.sel {

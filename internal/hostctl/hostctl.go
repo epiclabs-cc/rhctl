@@ -31,6 +31,12 @@ type Request struct {
 // server (refreshing last_seen). Tests override it.
 const defaultHeartbeat = 30 * time.Second
 
+// MaxPending bounds the consent queue. A buggy or hostile server must not
+// be able to flood the owner's consent screen; beyond the cap the OLDEST
+// unanswered requests are dropped — the newest requests (most likely the
+// ones the user is actively being asked about) win.
+const MaxPending = 8
+
 // State is the single source of truth a UI renders and mutates.
 type State struct {
 	mu         sync.Mutex
@@ -40,6 +46,7 @@ type State struct {
 	host, user string // identity presented at Hello
 	connected  bool
 	pending    []*Request // agents awaiting an answer, in arrival order
+	overflow   bool       // requests were dropped for exceeding MaxPending
 	ctrl       net.Conn   // live control stream; nil when disconnected
 	hostSess   *yamux.Session
 	sever      chan struct{}
@@ -107,6 +114,7 @@ func (s *State) Connect() error {
 		s.mu.Lock()
 		s.connected = false
 		s.pending = nil
+		s.overflow = false
 		s.ctrl = nil
 		s.hostSess = nil
 		s.mu.Unlock()
@@ -176,6 +184,12 @@ func (s *State) Connect() error {
 		case protocol.TypeAgentReq:
 			s.mu.Lock()
 			s.pending = append(s.pending, &Request{Session: incoming.Session, Agent: incoming.AgentID})
+			if len(s.pending) > MaxPending {
+				// Bounded queue: drop the oldest, and SAY so — the owner must
+				// know consent information was elided (never silent drops).
+				s.pending = s.pending[len(s.pending)-MaxPending:]
+				s.overflow = true
+			}
 			s.mu.Unlock()
 		case protocol.TypeEnd:
 			sess.Close()
@@ -202,6 +216,11 @@ func (s *State) Answer(session string, accept bool) error {
 		for i, p := range s.pending {
 			if p.Session == session {
 				s.pending = append(s.pending[:i], s.pending[i+1:]...)
+				// A fully drained queue means the elision story is over: the
+				// owner has seen (and answered) everything currently held.
+				if len(s.pending) == 0 {
+					s.overflow = false
+				}
 				break
 			}
 		}
@@ -252,4 +271,14 @@ func (s *State) Pending() []*Request {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]*Request(nil), s.pending...)
+}
+
+// Overflow reports whether requests were dropped because the pending queue
+// exceeded MaxPending. The flag stays set until the queue drains fully
+// (every pending request answered), letting both UIs render a persistent
+// "some requests were elided" marker rather than a transient flash.
+func (s *State) Overflow() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.overflow
 }

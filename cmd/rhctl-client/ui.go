@@ -87,6 +87,9 @@ func serveUI(addr string, s *hostctl.State) error {
 <h1>rhctl</h1><p>Connection status: ` + status + `</p>
 <form method="post" action="` + action + `"><button style="font-size:1.2em;padding:.5em 2em">` + button + `</button></form>`
 		if reqs := s.Pending(); len(reqs) > 0 {
+			if s.Overflow() {
+				html += `<p style="color:orange"><b>Request overflow: some earlier requests were elided.</b></p>`
+			}
 			for _, p := range reqs {
 				agent, session := htmlEscape(p.Agent), htmlEscape(p.Session)
 				html += `<p><b>Support agent ` + agent + ` requests a shell.</b></p>

@@ -13,12 +13,13 @@ both views inherit it. Overflow should be observable, not just dropped.
 
 **Blocked by:** —
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] Pending list never exceeds the cap; oldest dropped first.
-- [ ] Both UIs surface overflow (badge/line) rather than hiding it.
-- [ ] Tests: cap enforcement + overflow signaling via hostctl seam.
+- [x] Pending list never exceeds the cap; oldest dropped first.
+- [x] Both UIs surface overflow (badge/line) rather than hiding it.
+- [x] Tests: cap enforcement + overflow signaling via hostctl seam.
 
 ## Comments
 
 - From security-review.md gap 5. Finding at docs/security-review.md §3.
+- Done 2026-12-28: hostctl.MaxPending=8; TypeAgentReq handler drops oldest beyond cap and sets overflow flag. Flag stays set until the queue drains fully (all pending answered), so UIs render a persistent marker, not a transient flash — then clears. Both views (web: orange banner; TUI: `!! request overflow !!` line) surface it. Discarded-on-disconnect also resets. Test floods cap+2 requests over the wire and asserts size, overflow set, drain, overflow cleared.
