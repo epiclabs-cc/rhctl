@@ -17,3 +17,8 @@ for GOOS_ARCH in linux/amd64 linux/arm64; do
 		-o dist/rhctl-client-$GOOS-$GOARCH ./cmd/rhctl-client
 	echo "built dist/rhctl-server-$GOOS-$GOARCH dist/rhctl-client-$GOOS-$GOARCH"
 done
+
+# SHA256SUMS for the release assets (consumed by scripts/install.sh).
+cd dist
+sha256sum rhctl-*-linux-* > SHA256SUMS
+echo "wrote dist/SHA256SUMS"

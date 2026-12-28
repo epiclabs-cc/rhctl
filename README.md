@@ -42,17 +42,29 @@ their UI.
 ## Setup (machine owner)
 
 Your operator issues the enrollment token (see above) and hands it to you —
-it is your machine's identity with the support server. Copy the matching
-client binary to the machine, then either run it interactively:
+it is your machine's identity with the support server. Install the client
+with the one-liner (inspect the script first if you prefer:
+`curl -fsSLO URL/install.sh && sh install.sh`):
+
+```sh
+curl -fsSL https://github.com/OWNER/rhctl/releases/latest/download/install.sh | sh
+```
+
+It detects your architecture (amd64/arm64), downloads the matching binary,
+verifies it against the published SHA256SUMS, and installs to
+`/usr/local/bin` (or `~/.local/bin` without root). Overrides: `RHCTL_BASE_URL`,
+`RHCTL_VERSION`, `RHCTL_INSTALL_TO`, `RHCTL_ELEVATE`.
+
+Then either run it interactively:
 
 ```sh
 RHCTL_TOKEN='rh-…' rhctl-client -server SERVER:7781
 ```
 
-— which prints the localhost UI address, or install it as a service:
+— which prints the localhost UI address, or install it as a service (the
+installer already placed the binary for you):
 
 ```sh
-sudo install rhctl-client-linux-amd64 /usr/local/bin/rhctl-client
 sudo cp packaging/systemd/rhctl-client.service /etc/systemd/system/
 sudo systemctl enable --now rhctl-client
 sudo systemctl edit rhctl-client

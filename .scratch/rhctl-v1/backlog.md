@@ -29,6 +29,7 @@ so the sweep can lift the whole block into a ticket.
 
 ## Items
 
+* [ ] 2026-12-28 - Decision made: License rhctl as Apache2.0 and put project on GitHub under epiclabs-cc org.
 * [x] 2026-12-27 - Need to be able to know the version of the binaries, like --version (or similar) flag. → ticket 15
 * [x] 2026-12-27 - Option to install the client using a simple 'curl ... | bash' command. → ticket 16 (hosting: GitHub releases)
 * [x] 2026-12-27 - Quickstart guide for end-users (client). → ticket 17 (combined docs pass)

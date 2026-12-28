@@ -12,15 +12,16 @@
 
 **Blocked by:** —
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] install.sh in repo root or scripts/, parameterized base URL.
-- [ ] Arch detection amd64/arm64; explicit refusal otherwise.
-- [ ] Checksum verification before install; clean failure with nothing half-written.
-- [ ] sudo handling sane (use it only when target needs it, never silently).
-- [ ] README links the one-liner (setup section for machine owners).
+- [x] install.sh in repo root or scripts/, parameterized base URL.
+- [x] Arch detection amd64/arm64; explicit refusal otherwise.
+- [x] Checksum verification before install; clean failure with nothing half-written.
+- [x] sudo handling sane (use it only when target needs it, never silently).
+- [x] README links the one-liner (setup section for machine owners).
 
 ## Comments
 
 - From backlog 2026-12-27: "Option to install the client using a simple 'curl ... | bash' command." Hosting decision: GitHub releases.
 - Note: ticket 17 (docs review) should document what this installs — implement 16 before or alongside 17.
+- Implemented 2026-12-28: scripts/install.sh (POSIX sh); build.sh emits dist/SHA256SUMS. Known gaps noted in-script: SHA256SUMS unsigned (v1.x), latest-release redirect hardcodes github.com/OWNER/rhctl pending repo landing. systemd next-step pointer printed after install; unit itself left to README (open question settled: README owns systemd setup).
