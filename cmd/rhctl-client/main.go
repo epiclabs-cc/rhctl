@@ -18,6 +18,28 @@ import (
 var version = "dev"
 
 func main() {
+	if len(os.Args) >= 2 && os.Args[1] == "pin" {
+		pinfile := ""
+		args := os.Args[2:]
+		filtered := args[:0]
+		for i := 0; i < len(args); i++ {
+			if args[i] == "-pinfile" && i+1 < len(args) {
+				pinfile = args[i+1]
+				i++
+				continue
+			}
+			filtered = append(filtered, args[i])
+		}
+		out, err := runPinCmd(filtered, resolvePinPath(pinfile))
+		if out != "" {
+			fmt.Print(out)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "error:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 2 && (os.Args[1] == "-version" || os.Args[1] == "--version") {
 		fmt.Println("rhctl-client " + version)
 		return

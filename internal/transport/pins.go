@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"sync"
 )
 
@@ -88,6 +89,34 @@ func (p *Pins) Forget(addr string) error {
 	defer p.mu.Unlock()
 	delete(p.byAddr, addr)
 	return p.persist()
+}
+
+// PinEntry is one address/fingerprint pair for listing.
+type PinEntry struct {
+	Addr        string
+	Fingerprint string
+}
+
+// ListPins returns all pins from the store at path, deterministically
+// ordered by address. It exists so the pin-management CLI can render the
+// store without exporting Pins internals.
+func ListPins(path string) ([]PinEntry, error) {
+	p, err := LoadPins(path)
+	if err != nil {
+		return nil, err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	addrs := make([]string, 0, len(p.byAddr))
+	for a := range p.byAddr {
+		addrs = append(addrs, a)
+	}
+	sort.Strings(addrs)
+	out := make([]PinEntry, 0, len(addrs))
+	for _, a := range addrs {
+		out = append(out, PinEntry{Addr: a, Fingerprint: p.byAddr[a]})
+	}
+	return out, nil
 }
 
 // persist writes the current map atomically (temp file in the same

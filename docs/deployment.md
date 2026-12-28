@@ -59,5 +59,7 @@ patterns (unexpected hours, repeated denies followed by an approve).
   high-assurance installs.
 - No server systemd unit ships in v1; run the server under your own
   supervisor.
-- There is no CLI to remove a single pin; file deletion is the mechanism.
+- Per-pin removal now exists (`rhctl-client pin list|forget ADDR`); there
+  is still no bulk-rotate command — forgetting every pin means deleting the
+  file.
 - mTLS and full session I/O recording are deferred (see project-brief).

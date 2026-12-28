@@ -14,13 +14,14 @@ No daemon interaction needed — offline file operation is fine.
 
 **Blocked by:** —
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] List pins: address + fingerprint (+ file path used).
-- [ ] Forget one pin by address; unknown address is a clean error.
-- [ ] Works with -pinfile and RHCTL_HOME overrides.
-- [ ] deployment.md rotation section updated to the new procedure.
+- [x] List pins: address + fingerprint (+ file path used).
+- [x] Forget one pin by address; unknown address is a clean error.
+- [x] Works with -pinfile and RHCTL_HOME overrides.
+- [x] deployment.md rotation section updated to the new procedure.
 
 ## Comments
 
 - From security-review.md gap 6. Finding at docs/security-review.md §1.
+- Done 2026-12-28: `rhctl-client pin list|forget ADDR` (offline file op; -pinfile flag respected, RHCTL_HOME honored via DefaultPinPath). transport gained ListPins (sorted, no internals exported). Unknown address forget = clean error, not silent no-op. deployment.md rotation procedure now uses the command; known-gap updated (bulk rotate still absent). Tests: list/forget/unknown/usage/env-resolution.
