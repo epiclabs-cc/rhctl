@@ -88,10 +88,16 @@ the same consent engine — approve, deny, and disconnect behave identically.
 
 ## Security posture
 
-- TLS on every link; the server cert is self-signed — the client boots with
-  `-insecure-skip-verify` once if you have no CA, which is **unsafe** and
-  meant only for a first contact you control out-of-band. Certificate
-  pinning is planned.
+- TLS on every link, with **trust-on-first-use certificate pinning** on by
+  default: the client records the server certificate's SHA-256 fingerprint
+  on first connect (`/var/lib/rhctl/pins.json` under the systemd unit,
+  `~/.config/rhctl/pins.json` otherwise) and hard-refuses any later
+  connection whose certificate differs. Rotate the server certificate by
+  deleting the pin (or the file) once you've verified the new cert
+  out-of-band — that re-enables first-use trust for one connection.
+  `-pinfile` moves the store; `-no-pins` disables pinning entirely (not
+  recommended). `-insecure-skip-verify` does not weaken the pin check —
+  the fingerprint is still enforced.
 - Enrollment tokens and agent secrets are shown once, stored hashed.
 - Sessions are per-request, per-approved; no standing remote access.
 - Audit log: connects, consents, sessions, severs, admin actions.

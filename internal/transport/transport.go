@@ -4,6 +4,8 @@ package transport
 
 import (
 	"crypto/tls"
+	"errors"
+	"fmt"
 	"io"
 	"net"
 
@@ -12,13 +14,44 @@ import (
 
 // DialClient connects from the client to the server address over TLS and
 // wraps the connection in a yamux session. insecure skips server
-// certificate verification (v1 bootstrap mode; TOFU pinning is planned).
+// certificate verification (v1 bootstrap mode).
 func DialClient(addr, serverName string, insecure bool) (*yamux.Session, error) {
 	conf := &tls.Config{ServerName: serverName, MinVersion: tls.VersionTLS12,
 		InsecureSkipVerify: insecure}
 	conn, err := tls.Dial("tcp", addr, conf)
 	if err != nil {
 		return nil, err
+	}
+	return yamux.Client(conn, nil)
+}
+
+// DialClientTOFU dials with trust-on-first-use pinning: if pins holds a
+// fingerprint for addr, the server's leaf cert must match it (hard refusal
+// otherwise); if unpinned, the first successful handshake pins whatever
+// cert the server presented. insecure additionally skips verification
+// (bootstrap); the pin check runs regardless — TOFU protects even a
+// bootstrap connection after its first success.
+func DialClientTOFU(addr, serverName string, insecure bool, pins *Pins) (*yamux.Session, error) {
+	conf := &tls.Config{ServerName: serverName, MinVersion: tls.VersionTLS12,
+		InsecureSkipVerify: insecure}
+	conn, err := tls.Dial("tcp", addr, conf)
+	if err != nil {
+		return nil, err
+	}
+	state := conn.ConnectionState()
+	if len(state.PeerCertificates) == 0 {
+		conn.Close()
+		return nil, errors.New("server presented no certificate")
+	}
+	fp := Fingerprint(state.PeerCertificates[0].Raw)
+	if pinned, ok := pins.PinFor(addr); ok {
+		if pinned != fp {
+			conn.Close()
+			return nil, fmt.Errorf("%w: pinned %s, got %s", ErrPinMismatch, pinned, fp)
+		}
+	} else if err := pins.Save(addr, fp); err != nil {
+		conn.Close()
+		return nil, fmt.Errorf("saving first-use pin: %w", err)
 	}
 	return yamux.Client(conn, nil)
 }

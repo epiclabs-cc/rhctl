@@ -4,14 +4,38 @@
 
 **Blocked by:** 12 (TUI — sequencing decision; pinning is bigger-surface than the others but order among 11/12/13 is flexible. If pinning lands before the TUI extraction, keep the change inside the transport dial seam so it doesn't churn the UI work).
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] First connect pins the server cert fingerprint; pin is persisted locally.
-- [ ] Later connects verify against the pin; mismatch = hard refusal with actionable error.
-- [ ] Server cert rotation has a documented, operator-run recovery path.
-- [ ] Pin storage works under the shipped systemd unit's sandboxing (unit updated if a writable path is needed).
-- [ ] Harness test: MITM simulation (different cert after pinning) is refused; same cert accepted; first-connect-with-existing-pin of wrong cert refused.
-- [ ] README security posture updated; -insecure-skip-verify docs say what it now means alongside pinning.
+- [x] First connect pins the server cert fingerprint; pin is persisted locally.
+- [x] Later connects verify against the pin; mismatch = hard refusal with actionable error.
+- [x] Server cert rotation has a documented, operator-run recovery path.
+- [x] Pin storage works under the shipped systemd unit's sandboxing (unit updated if a writable path is needed).
+- [x] Harness test: MITM simulation (different cert after pinning) is refused; same cert accepted; first-connect-with-existing-pin of wrong cert refused.
+- [x] README security posture updated; -insecure-skip-verify docs say what it now means alongside pinning.
+
+## Notes
+
+- **Storage decision:** default `$RHCTL_HOME/pins.json` if set, else
+  `~/.config/rhctl/pins.json`; the systemd unit sets
+  `StateDirectory=rhctl` + `RHCTL_HOME=/var/lib/rhctl`, so the dynamic
+  user writes to `/var/lib/rhctl/pins.json` and `ProtectSystem=strict`
+  stays intact (unit updated accordingly).
+- **Keying:** pin is keyed by the addr string exactly as dialed — two
+  spellings of one server (DNS vs IP) are two independent TOFU
+  identities. Operators standardize on one spelling; documented in
+  pins.go.
+- `ErrPinMismatch` names rotation and MITM both; `-no-pins` kill-switch
+  exists for exceptional cases but the documented recovery is deleting
+  the pin entry (Forget in-process, or remove the file) after
+  out-of-band verification of the new cert.
+- Pin check runs regardless of `-insecure-skip-verify` — the flag only
+  weakens CA-chain verification, never the pin.
+- Hardening from review: temp file via os.CreateTemp (unpredictable
+  name) + chmod 0600 + rename; Forget now holds the lock across persist
+  (was a resurrect race); persist errors carry path context.
+- Tests: first-connect pins the served fingerprint; matching pin
+  accepted; mismatched pin refused (ErrPinMismatch); Forget then re-pin;
+  store survives reload.
 
 ## Comments
 

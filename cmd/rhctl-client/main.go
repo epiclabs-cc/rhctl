@@ -9,6 +9,7 @@ import (
 	"os"
 
 	"rhctl/internal/hostctl"
+	"rhctl/internal/transport"
 )
 
 func main() {
@@ -16,6 +17,8 @@ func main() {
 	server := flag.String("server", "", "rhctl server address (host:port)")
 	token := flag.String("token", "", "enrollment token issued by the server (or set RHCTL_TOKEN)")
 	insecure := flag.Bool("insecure-skip-verify", false, "skip TLS verification of the server certificate (bootstrap only)")
+	pinfile := flag.String("pinfile", transport.DefaultPinPath(), "TOFU pin store; pinning enabled by default, -no-pins disables")
+	nopins := flag.Bool("no-pins", false, "disable TOFU certificate pinning (not recommended)")
 	mode := flag.String("mode", "web", "UI mode: web (localhost browser) or tui (terminal)")
 	flag.Parse()
 
@@ -30,6 +33,14 @@ func main() {
 	}
 
 	ui := hostctl.New(*server, *token, *insecure)
+	if !*nopins {
+		pins, err := transport.LoadPins(*pinfile)
+		if err != nil {
+			log.Fatalf("loading pin store %s: %v", *pinfile, err)
+		}
+		ui.UsePins(pins)
+		log.Printf("TOFU pinning active (%s)", *pinfile)
+	}
 	switch *mode {
 	case "web":
 		log.Printf("web UI listening on http://%s", *addr)

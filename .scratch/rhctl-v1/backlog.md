@@ -30,6 +30,7 @@ so the sweep can lift the whole block into a ticket.
 ## Items
 
 * [ ] 2026-12-27 - Need to be able to know the version of the binaries, like --version (or similar) flag.
+* [ ] 2026-12-27 - Option to install the client using a simple 'curl ... | bash' command.
 * [ ] 2026-12-27 - Quickstart guide for end-users (client).
 * [ ] 2026-12-27 - Docs review, including technical overview of the app, setup docs (server + client) and deployment.
 * [ ] 2026-12-27 - Full security review of the app.

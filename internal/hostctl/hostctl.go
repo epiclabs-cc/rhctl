@@ -43,7 +43,8 @@ type State struct {
 	ctrl       net.Conn   // live control stream; nil when disconnected
 	hostSess   *yamux.Session
 	sever      chan struct{}
-	heartbeat  time.Duration // ping interval; defaultHeartbeat unless overridden
+	heartbeat  time.Duration   // ping interval; defaultHeartbeat unless overridden
+	pins       *transport.Pins // TOFU pin store; nil = no pinning
 }
 
 // New builds a State pointed at a server with an enrollment token. Host
@@ -51,6 +52,14 @@ type State struct {
 func New(server, token string, insecure bool) *State {
 	return &State{server: server, token: token, insecure: insecure,
 		host: hostname(), user: username(), heartbeat: defaultHeartbeat}
+}
+
+// UsePins enables TOFU certificate pinning against the given store. Nil
+// disables pinning (test default). Takes effect on the next Connect.
+func (s *State) UsePins(p *transport.Pins) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pins = p
 }
 
 // SetHeartbeat overrides the ping interval (tests and slow-network tuning).
@@ -91,6 +100,7 @@ func (s *State) Connect() error {
 	sever := s.sever
 	s.connected = true
 	heartbeat := s.heartbeat // read under mu; SetHeartbeat takes effect next Connect
+	pins := s.pins
 	s.mu.Unlock()
 
 	defer func() {
@@ -102,7 +112,13 @@ func (s *State) Connect() error {
 		s.mu.Unlock()
 	}()
 
-	sess, err := transport.DialClient(s.server, "rhctl-server", s.insecure)
+	var sess *yamux.Session
+	var err error
+	if pins != nil {
+		sess, err = transport.DialClientTOFU(s.server, "rhctl-server", s.insecure, pins)
+	} else {
+		sess, err = transport.DialClient(s.server, "rhctl-server", s.insecure)
+	}
 	if err != nil {
 		return err
 	}

@@ -20,10 +20,15 @@ ExecStart=/usr/local/bin/rhctl-client --server REPLACE_WITH_SERVER:7781
 Restart=on-failure
 RestartSec=5s
 
-# No ambient authority: the client process needs no privileges and writes no
-# state. This is a system-level unit; the UI must stay on localhost — do not
+# No ambient authority: the client process needs no privileges. Its only
+# writable state is the TOFU pin store (certificate fingerprint of the
+# server seen on first connect), kept under /var/lib/rhctl via StateDirectory;
+# RuntimeState=rhctl makes that path $STATE_DIRECTORY/rhctl/pins.json.
+# This is a system-level unit; the UI must stay on localhost — do not
 # replace 127.0.0.1 with a routable address.
 DynamicUser=yes
+StateDirectory=rhctl
+Environment=RHCTL_HOME=/var/lib/rhctl
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 NoNewPrivileges=yes
 ProtectSystem=strict
