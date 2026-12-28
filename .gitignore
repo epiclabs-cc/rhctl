@@ -2,3 +2,9 @@ dist/
 rhctl.db
 rhctl.db-*
 *.test
+
+# Agent working state (local-only; intentionally unpublished):
+# session notes and the ticket tracker stay in the working tree,
+# but out of the public repo.
+.lumo/
+.scratch/
