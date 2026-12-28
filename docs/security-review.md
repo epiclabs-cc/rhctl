@@ -137,7 +137,7 @@ in CI; revisit vendoring)*
 
 | Threat | Verdict | Enforcing code |
 |---|---|---|
-| MITM client→server | covered (network) / partial (local, rotation) | transport.go, pins.go |
+| MITM client→server | covered (network) / partial (local, rotation) | transport.go, pins.go; agent trust now decided: ADR-0001 |
 | Token theft | partial (systemd fine; `-token` leaks to ps) | main.go, unit |
 | Consent bypass | covered (web-UI origin + request-flood are adjacent gaps) | broker.go, hostctl.go, ui.go |
 | Framing abuse | covered | protocol/conn.go + ticket 10 tests |
@@ -161,8 +161,9 @@ in CI; revisit vendoring)*
 7. **`-token` ps exposure** — CLOSED by ticket 25: `-tokenfile PATH`
    (0600-enforced) and `-token -` (stdin); precedence
    `-token` > `-tokenfile` > stdin > `RHCTL_TOKEN`.
-8. **Agent trust model** — no agent binary in-tree; define agent-side TLS
-   verification before shipping agent tooling. *(ticket 26, human decision)*
+8. **Agent trust model** — CLOSED by ticket 26 / ADR-0001: WebPKI
+   verification for agents (LB-fronted deployments), TOFU as documented
+   fallback; implementation follow-up is ticket 29 (client webpki mode).
 9. **govulncheck in CI** — DONE by ticket 27: `scripts/vulncheck.sh`
    (toolchain-aware); go.mod bumped to go 1.26.12, which also cleared 23
    reachable stdlib findings. Baseline: **No vulnerabilities found**;

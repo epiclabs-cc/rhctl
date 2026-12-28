@@ -69,6 +69,21 @@ so ~46 characters total), issued by
 Revocation (`token revoke`) closes future enrollment. Agent accounts are
 created with `agent add <name>`, secret shown once, bcrypt-hashed.
 
+## TLS trust models (ADR-0001)
+
+Two sanctioned verification modes, chosen per deployment:
+
+- **WebPKI (recommended, designed-for):** standard CA-chain verification
+  with hostname match, for deployments fronting the server with a TLS-
+  terminating load balancer (certs renew transparently — no pin churn).
+  Agents default to this.
+- **TOFU (fallback):** the pinning mechanism below, for direct connections
+  to the server's self-signed cert. Clients default to this; agents opt in
+  for LB-less deployments.
+
+Full reasoning and consequences (including the LB→server re-encryption
+requirement): [docs/adr/0001-agent-tls-trust-model.md](adr/0001-agent-tls-trust-model.md).
+
 ## Audit
 
 All brokered activity is audit-logged in the server's SQLite (WAL) database:

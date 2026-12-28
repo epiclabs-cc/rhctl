@@ -21,7 +21,22 @@ and an empty `CapabilityBoundingSet=`. Don't weaken these when overriding
 ExecStart via `systemctl edit` — overlay sections only replace what you write,
 so ship your ExecStart/Environment without touching the hardening lines.
 
+## TLS posture & load balancers
+
+- TLS 1.2 minimum on all links (client→front, agent→front).
+- **Behind a load balancer:** TLS terminates at the LB with a WebPKI cert;
+  peers verify the CA chain (ADR-0001), so no pinning is involved.
+- **LB→server leg:** the TLS contract does NOT end at the LB. Re-encrypt
+  (LB↔server TLS, verifying the server's self-signed cert or adding mTLS
+  at the backend). Plain TCP on this leg strips TLS internally and is not
+  a supported posture.
+- Direct-to-server deployments (no LB): TOFU pinning as described below.
+
 ## Pin store (TOFU)
+
+TOFU is the **fallback** trust mode for direct connections (ADR-0001);
+deployments fronting the server with a TLS-terminating load balancer use
+WebPKI verification instead and skip pinning entirely.
 
 - Location: `$RHCTL_HOME/pins.json` (unit: `/var/lib/rhctl/pins.json`),
   else `~/.config/rhctl/pins.json`; written 0600 atomically.
