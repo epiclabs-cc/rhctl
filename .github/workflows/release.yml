@@ -13,8 +13,8 @@ jobs:
     permissions:
       contents: write # create the release and upload assets (least privilege: this job only)
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
       # build.sh is the single source of truth for flags, ldflags, and the
