@@ -64,9 +64,9 @@ func TestWebPKIPinStoreInert(t *testing.T) {
 	}
 
 	st := hostctl.New(srv.Addr, srv.Enroll(), false)
-	st.UsePins(pins)          // store present, as if configured for tofu...
+	st.UsePins(pins)                                // store present, as if configured for tofu...
 	st.UseWebPKI(rootPoolFrom(t, srv), srv.SrvName) // ...but webpki supersedes it
-	go func() { _ = st.Connect() }() //nolint:errcheck
+	go func() { _ = st.Connect() }()                //nolint:errcheck
 	waitForConnected(t, st)
 	st.Disconnect()
 
