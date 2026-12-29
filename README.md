@@ -1,4 +1,4 @@
-# rhctl
+# rhctl - Remote Host Control
 
 Consent-driven remote support. A self-contained Go binary on the remote
 Linux host serves a **localhost web UI** the machine's owner uses to opt in
