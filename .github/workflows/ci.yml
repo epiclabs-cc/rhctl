@@ -32,5 +32,5 @@ jobs:
         run: go build ./...
       - name: test
         run: go test ./... -timeout 240s
-      - name: govulncheck (ticket 27 convention: reachable findings block)
+      - name: "govulncheck (ticket 27 convention - reachable findings block)"
         run: sh scripts/vulncheck.sh
