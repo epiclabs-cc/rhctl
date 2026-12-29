@@ -6,9 +6,16 @@ package harness
 
 import (
 	"bufio"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
 	"errors"
 	"io"
+	"math/big"
 	"net"
 	"path/filepath"
 	"sync/atomic"
@@ -30,6 +37,8 @@ type Server struct {
 	T       *testing.T
 	DB      *store.Store
 	Addr    string                            // loopback host:port for client connections
+	RootPEM []byte                            // non-empty when booted with TLSWebPKICert: the test root, for client trust pools
+	SrvName string                            // SAN the server cert carries (webpki boot); "" = classic testCert
 	EnrollF func(t *testing.T) (token string) // issues + persists a token
 	done    chan struct{}
 }
@@ -68,6 +77,81 @@ func StartServer(t *testing.T) *Server {
 		ln.Close()
 		st.Close()
 	})
+	return s
+}
+
+// TLSWebPKICert builds a CA-signed server certificate for host with a
+// proper SAN, returning (tls.Certificate, root PEM for client pools).
+// ADR-0001 webpki-mode tests use this instead of the classic self-signed
+// testCert.
+func TLSWebPKICert(t *testing.T, host string) (tls.Certificate, []byte) {
+	t.Helper()
+	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	caTmpl := x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "rhctl harness root"},
+		NotBefore:    time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour),
+		IsCA: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
+		BasicConstraintsValid: true,
+	}
+	caDER, err := x509.CreateCertificate(rand.Reader, &caTmpl, &caTmpl, &caKey.PublicKey, caKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	caCert, err := x509.ParseCertificate(caDER)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leafKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leafTmpl := x509.Certificate{
+		SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: host},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour),
+		DNSNames: []string{host}, KeyUsage: x509.KeyUsageDigitalSignature,
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	leafDER, err := x509.CreateCertificate(rand.Reader, &leafTmpl, caCert, &leafKey.PublicKey, caKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER})
+	return tls.Certificate{Certificate: [][]byte{leafDER, caDER}, PrivateKey: leafKey}, rootPEM
+}
+
+// StartServerWebPKI boots like StartServer but serves a CA-signed cert
+// for host, exposing RootPEM for client trust pools.
+func StartServerWebPKI(t *testing.T, host string) *Server {
+	t.Helper()
+	st, err := store.Open(filepath.Join(t.TempDir(), "rhctl-test.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	cert, rootPEM := TLSWebPKICert(t, host)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	sessions, err := transport.ServeServer(ln, cert)
+	if err != nil {
+		t.Fatalf("serve: %v", err)
+	}
+	s := &Server{
+		T: t, DB: st, Addr: ln.Addr().String(),
+		RootPEM: rootPEM, SrvName: host,
+		done: make(chan struct{}),
+	}
+	peers := server.NewPeers()
+	go func() {
+		for sess := range sessions {
+			go server.Handler(peers, st, sess)
+		}
+	}()
+	t.Cleanup(func() { ln.Close(); st.Close() })
 	return s
 }
 

@@ -48,9 +48,12 @@ func main() {
 	server := flag.String("server", "", "rhctl server address (host:port)")
 	token := flag.String("token", "", "enrollment token issued by the server (or set RHCTL_TOKEN; -token - reads stdin; -tokenfile avoids ps exposure)")
 	tokenfile := flag.String("tokenfile", "", "file containing the enrollment token (must be mode 0600)")
-	insecure := flag.Bool("insecure-skip-verify", false, "skip TLS verification of the server certificate (bootstrap only)")
+	insecure := flag.Bool("insecure-skip-verify", false, "skip TLS verification of the server certificate (bootstrap only; tofu mode only)")
 	pinfile := flag.String("pinfile", transport.DefaultPinPath(), "TOFU pin store; pinning enabled by default, -no-pins disables")
 	nopins := flag.Bool("no-pins", false, "disable TOFU certificate pinning (not recommended)")
+	tlsModeFlag := flag.String("tls-mode", "tofu", "TLS verification mode: tofu (pin store, default) or webpki (CA-chain verification for LB-fronted deployments; ADR-0001)")
+	tlsCA := flag.String("tls-ca", "", "webpki mode: PEM file with root CA(s) to trust (default: system roots)")
+	tlsServerName := flag.String("tls-server-name", "", "webpki mode: hostname to verify against the certificate SAN (default: host part of -server)")
 	mode := flag.String("mode", "web", "UI mode: web (localhost browser) or tui (terminal)")
 	flag.Parse()
 
@@ -65,14 +68,37 @@ func main() {
 		log.Fatal("-token, -tokenfile, -token -, or RHCTL_TOKEN is required")
 	}
 
+	tlsMode, merr := parseTLSMode(*tlsModeFlag)
+	if merr != nil {
+		log.Fatal(merr)
+	}
+	if err := checkModeCompatibility(tlsMode, *insecure); err != nil {
+		log.Fatal(err)
+	}
+
 	ui := hostctl.New(*server, tok, *insecure)
-	if !*nopins {
-		pins, err := transport.LoadPins(*pinfile)
-		if err != nil {
-			log.Fatalf("loading pin store %s: %v", *pinfile, err)
+	switch tlsMode {
+	case "webpki":
+		if *nopins || *pinfile != transport.DefaultPinPath() {
+			log.Printf("note: -pinfile/-no-pins are ignored in webpki mode (pin store inert, ADR-0001)")
 		}
-		ui.UsePins(pins)
-		log.Printf("TOFU pinning active (%s)", *pinfile)
+		pool, perr := loadRootPool(*tlsCA)
+		if perr != nil {
+			log.Fatal(perr)
+		}
+		ui.UseWebPKI(pool, *tlsServerName)
+		log.Printf("TLS: webpki verification (no pinning)%s", extraCA(*tlsCA))
+	case "tofu":
+		if !*nopins {
+			pins, err := transport.LoadPins(*pinfile)
+			if err != nil {
+				log.Fatalf("loading pin store %s: %v", *pinfile, err)
+			}
+			ui.UsePins(pins)
+			log.Printf("TLS: TOFU pinning to %s", *pinfile)
+		} else {
+			log.Printf("TLS: TOFU pinning disabled (-no-pins)")
+		}
 	}
 	switch *mode {
 	case "web":

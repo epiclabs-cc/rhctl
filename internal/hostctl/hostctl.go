@@ -7,6 +7,7 @@
 package hostctl
 
 import (
+	"crypto/x509"
 	"errors"
 	"net"
 	"os"
@@ -52,13 +53,26 @@ type State struct {
 	sever      chan struct{}
 	heartbeat  time.Duration   // ping interval; defaultHeartbeat unless overridden
 	pins       *transport.Pins // TOFU pin store; nil = no pinning
+	rootPool   *x509.CertPool  // webpki mode roots; with webpki=true
+	webpki     bool            // ADR-0001 webpki mode (may pair with nil pool = system roots)
+	serverName string          // webpki verification name; empty = derive from -server
 }
 
 // New builds a State pointed at a server with an enrollment token. Host
 // and user identity default to the machine's hostname and current user.
 func New(server, token string, insecure bool) *State {
 	return &State{server: server, token: token, insecure: insecure,
-		host: hostname(), user: username(), heartbeat: defaultHeartbeat}
+		host: hostname(), user: username(), heartbeat: defaultHeartbeat,
+		serverName: serverNameOf(server)}
+}
+
+// serverNameOf extracts the hostname for TLS verification from a
+// host:port address. Empty server yields empty (caller decides).
+func serverNameOf(server string) string {
+	if host, _, err := net.SplitHostPort(server); err == nil {
+		return host
+	}
+	return server
 }
 
 // UsePins enables TOFU certificate pinning against the given store. Nil
@@ -75,6 +89,32 @@ func (s *State) SetHeartbeat(d time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.heartbeat = d
+}
+
+// UseWebPKI switches the client to standard CA verification (ADR-0001):
+// chain must validate against rootPool (nil = system roots) and the
+// dialed server name must match the cert SAN. Disables the TOFU pin
+// store entirely. serverName is the name to verify (the LB hostname);
+// empty falls back to the host part of -server. Takes effect on the
+// next Connect.
+func (s *State) UseWebPKI(rootPool *x509.CertPool, serverName string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if serverName != "" {
+		s.serverName = serverName
+	}
+	s.rootPool = rootPool
+	s.webpki = true
+	s.pins = nil // pin store inert in webpki mode
+}
+
+// verificationName returns the TLS ServerName for webpki dials: the
+// explicit -tls-server-name when set, else the host part of -server.
+func (s *State) verificationName() string {
+	if s.serverName != "" {
+		return s.serverName
+	}
+	return serverNameOf(s.server)
 }
 
 // Identity is presented to the server at Hello: the machine's hostname and
@@ -122,9 +162,13 @@ func (s *State) Connect() error {
 
 	var sess *yamux.Session
 	var err error
-	if pins != nil {
+	switch {
+	case s.rootPool != nil || s.webpki:
+		// ADR-0001 webpki mode: verify the CA chain + SAN; no pinning.
+		sess, err = transport.DialClientWebPKI(s.server, s.verificationName(), s.rootPool)
+	case pins != nil:
 		sess, err = transport.DialClientTOFU(s.server, "rhctl-server", s.insecure, pins)
-	} else {
+	default:
 		sess, err = transport.DialClient(s.server, "rhctl-server", s.insecure)
 	}
 	if err != nil {

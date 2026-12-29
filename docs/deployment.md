@@ -32,6 +32,24 @@ so ship your ExecStart/Environment without touching the hardening lines.
   a supported posture.
 - Direct-to-server deployments (no LB): TOFU pinning as described below.
 
+### Client flags (implemented)
+
+LB-fronted clients opt in with:
+
+```sh
+rhctl-client -server LB-HOSTNAME:7781 -tls-mode webpki [-tls-ca org-root.pem] [-tls-server-name CERT-SAN]
+```
+
+- Default `-tls-mode tofu` is unchanged behavior.
+- `webpki` verifies the CA chain + SAN and ignores the pin store entirely —
+  LB certificate rotation is transparent, no `pin forget` churn.
+- `-tls-ca` narrows trust to a specific PEM (e.g. your org's root); default
+  is the system roots.
+- `-tls-server-name` overrides the verification name when the LB cert's SAN
+  differs from the dialed address.
+- `-insecure-skip-verify` is rejected in webpki mode: verification IS the
+  mode. Bootstrap convenience belongs to tofu.
+
 ## Pin store (TOFU)
 
 TOFU is the **fallback** trust mode for direct connections (ADR-0001);

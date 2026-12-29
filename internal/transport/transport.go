@@ -4,6 +4,7 @@ package transport
 
 import (
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -18,6 +19,23 @@ import (
 func DialClient(addr, serverName string, insecure bool) (*yamux.Session, error) {
 	conf := &tls.Config{ServerName: serverName, MinVersion: tls.VersionTLS12,
 		InsecureSkipVerify: insecure}
+	conn, err := tls.Dial("tcp", addr, conf)
+	if err != nil {
+		return nil, err
+	}
+	return yamux.Client(conn, nil)
+}
+
+// DialClientWebPKI dials with standard WebPKI verification (ADR-0001):
+// the certificate must chain to the roots in pool and the ServerName must
+// match the cert's SAN. No pinning is consulted or written — deployment
+// rotation is transparent in this mode. serverName must be the dialed
+// hostname (TLS verification needs it; IP-literal addresses must use a
+// cert with an IP SAN and pass that IP as serverName). nil pool means
+// the system roots.
+func DialClientWebPKI(addr, serverName string, pool *x509.CertPool) (*yamux.Session, error) {
+	conf := &tls.Config{ServerName: serverName, MinVersion: tls.VersionTLS12,
+		RootCAs: pool} // InsecureSkipVerify stays false: this mode verifies.
 	conn, err := tls.Dial("tcp", addr, conf)
 	if err != nil {
 		return nil, err

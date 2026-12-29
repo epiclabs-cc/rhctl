@@ -46,9 +46,12 @@ command line is visible to `ps`. The tokenfile is rejected unless mode 0600.
 | `-tokenfile`             | *(none)*           | file holding the token, **mode 0600 required** — the ps-safe alternative |
 | `-addr`                  | `127.0.0.1:7780`   | localhost web UI listen address |
 | `-mode`                  | `web`              | `web` or `tui` |
-| `-pinfile`               | `$RHCTL_HOME/pins.json`, else `~/.config/rhctl/pins.json` | TOFU pin store |
+| `-pinfile`               | `$RHCTL_HOME/pins.json`, else `~/.config/rhctl/pins.json` | TOFU pin store (tofu mode only) |
+| `-tls-mode`              | `tofu`             | `tofu` (pin store verification, default) or `webpki` (standard CA-chain verification for load-balancer deployments — see [deployment.md](deployment.md), ADR-0001). In webpki mode the pin store is inert |
+| `-tls-ca`                | system roots       | webpki mode only: PEM file with the root CA(s) to trust (e.g. your organization's CA) |
+| `-tls-server-name`       | host part of `-server` | webpki mode only: hostname to verify against the certificate SAN |
 | `-no-pins`               | off                | disable pinning (not recommended) |
-| `-insecure-skip-verify`  | off                | bootstrap only; the pin check still applies |
+| `-insecure-skip-verify`  | off                | tofu mode only: bootstrap without chain verification; the pin check still applies. Rejected (loudly) in webpki mode |
 | `-version`/`--version`   | —                  | print version |
 
 Install as a service (after the installer or manual binary install):
